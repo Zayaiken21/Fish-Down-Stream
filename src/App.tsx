@@ -1,0 +1,446 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  Coins,
+  Flame,
+  Lock,
+  Play,
+  Sparkles,
+  Star,
+  Users,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import heroLagoonImg from './assets/images/hero_lagoon_title_1798319770460.jpg';
+import { GameView } from './components/GameView';
+import { MultiplayerView } from './components/MultiplayerView';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { sound } from './game/audio';
+import { createSurvivalLevel, getLevelById, LEVELS } from './game/levels';
+import { getTotalStars, loadSave, persistSave } from './game/storage';
+import type {
+  GameMode,
+  GameScreen,
+  HudSnapshot,
+  LevelDef,
+  SaveData,
+} from './game/types';
+
+export function App() {
+  const [save, setSave] = useState<SaveData>(() => loadSave());
+  const [screen, setScreen] = useState<GameScreen>('TITLE_MENU');
+  const [mode, setMode] = useState<GameMode>('adventure');
+  const [activeRoundId, setActiveRoundId] = useState<number>(1);
+  const [survivalWave, setSurvivalWave] = useState<number>(1);
+
+  useEffect(() => {
+    sound.setMuted(save.muted);
+    persistSave(save);
+  }, [save]);
+
+  const totalStars = useMemo(() => getTotalStars(save), [save]);
+
+  const activeLevel: LevelDef = useMemo(() => {
+    if (mode === 'survival') return createSurvivalLevel(survivalWave);
+    return getLevelById(activeRoundId);
+  }, [mode, activeRoundId, survivalWave]);
+
+  const handleToggleMute = useCallback(() => {
+    setSave((prev) => ({ ...prev, muted: !prev.muted }));
+  }, []);
+
+  const handleStartRound = (roundId: number, selectedMode: GameMode) => {
+    sound.click();
+    setMode(selectedMode);
+    setActiveRoundId(roundId);
+    setScreen('PLAYING');
+  };
+
+  const handleStartSurvival = (wave = 1) => {
+    sound.click();
+    setMode('survival');
+    setSurvivalWave(wave);
+    setScreen('PLAYING');
+  };
+
+  const handleSpendCoins = useCallback(
+    (amount: number): boolean => {
+      let ok = false;
+      setSave((prev) => {
+        if (prev.coins < amount) return prev;
+        ok = true;
+        return { ...prev, coins: prev.coins - amount };
+      });
+      return ok;
+    },
+    []
+  );
+
+  const handleRoundComplete = useCallback(
+    (snap: HudSnapshot) => {
+      setSave((prev) => {
+        const coins = prev.coins + snap.coinsEarned;
+        if (snap.mode === 'survival') {
+          return {
+            ...prev,
+            coins,
+            survivalBestSaved: Math.max(prev.survivalBestSaved, snap.savedFish),
+            survivalBestWave: Math.max(prev.survivalBestWave, snap.survivalWave),
+          };
+        }
+
+        const existing = prev.rounds[snap.levelId] ?? {
+          bestSaved: 0,
+          stars: 0,
+          bestScore: 0,
+          unlocked: true,
+        };
+        const updatedRounds = {
+          ...prev.rounds,
+          [snap.levelId]: {
+            unlocked: true,
+            bestSaved: Math.max(existing.bestSaved, snap.savedFish),
+            stars: Math.max(existing.stars, snap.stars),
+            bestScore: Math.max(existing.bestScore, snap.score),
+          },
+        };
+
+        if (snap.outcome === 'won' && snap.levelId < LEVELS.length) {
+          const nextId = snap.levelId + 1;
+          updatedRounds[nextId] = {
+            bestSaved: updatedRounds[nextId]?.bestSaved ?? 0,
+            stars: updatedRounds[nextId]?.stars ?? 0,
+            bestScore: updatedRounds[nextId]?.bestScore ?? 0,
+            unlocked: true,
+          };
+        }
+
+        return {
+          ...prev,
+          coins,
+          rounds: updatedRounds,
+        };
+      });
+    },
+    []
+  );
+
+  const handleNextRound = () => {
+    sound.click();
+    if (mode === 'survival') {
+      setSurvivalWave((w) => w + 1);
+    } else if (activeRoundId < LEVELS.length) {
+      setActiveRoundId((id) => id + 1);
+    }
+  };
+
+  if (screen === 'PLAYING') {
+    return (
+      <>
+        <GameView
+          level={activeLevel}
+          mode={mode}
+          survivalWave={survivalWave}
+          coinsBank={save.coins}
+          muted={save.muted}
+          onToggleMute={handleToggleMute}
+          onBackToMenu={() => setScreen(mode === 'survival' ? 'TITLE_MENU' : 'LEVEL_SELECT')}
+          onNextRound={handleNextRound}
+          onRestartSurvival={() => handleStartSurvival(1)}
+          onRoundComplete={handleRoundComplete}
+          onSpendCoins={handleSpendCoins}
+          hasNextRound={mode === 'survival' || activeRoundId < LEVELS.length}
+        />
+        <OfflineIndicator />
+      </>
+    );
+  }
+
+  if (screen === 'MULTIPLAYER') {
+    return (
+      <>
+        <MultiplayerView
+          onBack={() => setScreen('TITLE_MENU')}
+          onStartLocalHostPreview={(roundId, selectedMode) =>
+            handleStartRound(roundId, selectedMode)
+          }
+        />
+        <OfflineIndicator />
+      </>
+    );
+  }
+
+  if (screen === 'LEVEL_SELECT') {
+    const biomes: Array<{ id: 'tropical' | 'canyon' | 'arctic'; title: string; range: string }> = [
+      { id: 'tropical', title: 'Tropical Lagoon', range: 'Rounds 1–4' },
+      { id: 'canyon', title: 'Geyser Canyon', range: 'Rounds 5–7' },
+      { id: 'arctic', title: 'Aurora Glacier', range: 'Rounds 8–10' },
+    ];
+
+    return (
+      <div className="min-h-screen bg-[#052930] text-white flex flex-col">
+        <header className="pt-safe sticky top-0 z-20 bg-[#052930]/92 backdrop-blur-md border-b border-white/10">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+            <button
+              onClick={() => setScreen('TITLE_MENU')}
+              className="inline-flex items-center gap-2 min-h-[44px] px-2 -ml-2 text-cyan-100 hover:text-white font-semibold cursor-pointer whitespace-nowrap"
+            >
+              <ArrowLeft className="w-5 h-5" />
+              Home
+            </button>
+
+            <div className="flex items-center gap-2 p-1 rounded-xl bg-white/8">
+              <button
+                onClick={() => setMode('adventure')}
+                className={`px-3.5 py-2 text-xs sm:text-sm font-bold rounded-lg transition cursor-pointer whitespace-nowrap ${
+                  mode === 'adventure'
+                    ? 'bg-cyan-400 text-[#052930]'
+                    : 'text-cyan-100 hover:text-white'
+                }`}
+              >
+                Adventure
+              </button>
+              <button
+                onClick={() => setMode('freeplay')}
+                className={`px-3.5 py-2 text-xs sm:text-sm font-bold rounded-lg transition cursor-pointer whitespace-nowrap ${
+                  mode === 'freeplay'
+                    ? 'bg-amber-400 text-slate-950'
+                    : 'text-cyan-100 hover:text-white'
+                }`}
+              >
+                Free Play
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0 font-mono-num text-sm font-bold">
+              <span className="inline-flex items-center gap-1 text-amber-300">
+                <Coins className="w-4 h-4" />
+                {save.coins}
+              </span>
+              <span className="hidden sm:inline-flex items-center gap-1 text-cyan-200">
+                <Star className="w-4 h-4 text-amber-400 fill-amber-400" />
+                {totalStars}/30
+              </span>
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 pb-safe space-y-10">
+          <div>
+            <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight">
+              {mode === 'freeplay' ? 'Free Play Sandbox' : '10 Initial Rounds'}
+            </h1>
+            <p className="mt-1.5 text-cyan-100/75 max-w-2xl">
+              {mode === 'freeplay'
+                ? 'Every tool is unlocked with unlimited stock and a Rain Burst button so you can experiment or chase 100% saves.'
+                : 'Guide the school through destructible dams, swooping gulls, rolling boulders, wind gates, geysers, and aurora ice.'}
+            </p>
+          </div>
+
+          {biomes.map((biome) => {
+            const group = LEVELS.filter((l) => l.biome === biome.id);
+            return (
+              <section key={biome.id} className="space-y-4">
+                <div className="flex items-baseline justify-between border-b border-white/10 pb-2">
+                  <h2 className="font-display text-xl sm:text-2xl font-bold">{biome.title}</h2>
+                  <span className="text-xs sm:text-sm text-cyan-200/70">{biome.range}</span>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {group.map((lvl) => {
+                    const prog = save.rounds[lvl.id];
+                    const unlocked = mode === 'freeplay' || Boolean(prog?.unlocked) || lvl.id === 1;
+                    const stars = prog?.stars ?? 0;
+
+                    return (
+                      <button
+                        key={lvl.id}
+                        disabled={!unlocked}
+                        onClick={() => handleStartRound(lvl.id, mode)}
+                        className={`text-left rounded-2xl p-5 border transition flex flex-col justify-between gap-4 min-h-[144px] ${
+                          unlocked
+                            ? 'bg-[#083842] border-cyan-300/20 hover:border-cyan-300/55 hover:-translate-y-0.5 cursor-pointer shadow-lg'
+                            : 'bg-[#062a32]/70 border-white/8 opacity-65 cursor-not-allowed'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono-num text-xs font-bold text-cyan-300">
+                              Round {String(lvl.id).padStart(2, '0')}
+                            </span>
+                            {unlocked ? (
+                              <div className="flex items-center gap-0.5">
+                                {[1, 2, 3].map((n) => (
+                                  <Star
+                                    key={n}
+                                    className={`w-4 h-4 ${
+                                      n <= stars
+                                        ? 'text-amber-400 fill-amber-400'
+                                        : 'text-white/18'
+                                    }`}
+                                  />
+                                ))}
+                              </div>
+                            ) : (
+                              <Lock className="w-4 h-4 text-white/40" />
+                            )}
+                          </div>
+                          <h3 className="mt-1.5 font-display text-xl font-bold">{lvl.name}</h3>
+                          <p className="mt-1 text-xs text-cyan-100/70 line-clamp-2">{lvl.hint}</p>
+                        </div>
+
+                        <div className="flex items-center justify-between text-xs text-cyan-200/80 pt-2 border-t border-white/10">
+                          <span>
+                            Save {lvl.quota}/{lvl.totalFish} fish
+                          </span>
+                          <span className="font-mono-num font-bold text-white">
+                            {prog?.bestSaved ? `Best ${prog.bestSaved}` : 'Play'}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+        </main>
+        <OfflineIndicator />
+      </div>
+    );
+  }
+
+  // TITLE MENU — full-bleed sunlit tropical sky-lagoon hero
+  const nextUnbeaten =
+    LEVELS.find((l) => (save.rounds[l.id]?.unlocked || l.id === 1) && (save.rounds[l.id]?.stars ?? 0) === 0)?.id ??
+    1;
+
+  return (
+    <div className="relative min-h-screen w-full overflow-hidden bg-[#052930] text-white flex flex-col">
+      {/* Painted Lagoon Hero Artwork */}
+      <img
+        src={heroLagoonImg}
+        alt="Sunlit tropical waterfalls cascading into turquoise lagoon buoys"
+        referrerPolicy="no-referrer"
+        className="absolute inset-0 w-full h-full object-cover object-center"
+      />
+      {/* Measured scrim for crisp AA legibility */}
+      <div className="absolute inset-0 bg-gradient-to-t from-[#04232a] via-[#04232a]/55 to-[#04232a]/40" />
+
+      {/* Clean Minimal Top Bar (3 zones) */}
+      <header className="relative z-10 pt-safe px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
+        <span className="font-display font-extrabold text-lg sm:text-xl tracking-tight whitespace-nowrap shrink-0">
+          Fish Down Stream
+        </span>
+
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <PWAInstallButton className="hidden sm:inline-flex" />
+          <button
+            onClick={handleToggleMute}
+            aria-label={save.muted ? 'Unmute audio' : 'Mute audio'}
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-white/12 hover:bg-white/20 backdrop-blur-md transition cursor-pointer"
+          >
+            {save.muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+          </button>
+        </div>
+      </header>
+
+      {/* Center Hero Title & Primary Actions */}
+      <main className="relative z-10 flex-1 flex flex-col justify-end sm:justify-center max-w-6xl w-full mx-auto px-5 sm:px-8 py-8 sm:py-12 pb-safe">
+        <div className="max-w-xl">
+          <p className="text-sm font-semibold text-cyan-200 tracking-wide">
+            Fluid Physics Puzzle · 10 Handcrafted Rounds
+          </p>
+          <h1
+            className="mt-2 font-display text-4xl sm:text-6xl font-extrabold leading-[1.04] tracking-tight"
+            style={{ textWrap: 'balance' }}
+          >
+            Guide the school safely downstream.
+          </h1>
+          <p className="mt-4 text-base sm:text-lg text-teal-50/90 leading-relaxed max-w-lg">
+            Carve dams with bombs, sprout living barriers, stretch bouncy nets, aim fans, freeze
+            ice bridges, and swirl whirlpools to rescue up to 100 fish from hungry sharks and
+            swooping gulls.
+          </p>
+
+          {/* Primary Play Action */}
+          <div className="mt-7 flex flex-wrap items-center gap-3">
+            <button
+              onClick={() => handleStartRound(nextUnbeaten, 'adventure')}
+              className="inline-flex items-center justify-center gap-2.5 min-h-[54px] px-7 rounded-2xl bg-orange-500 hover:bg-orange-400 text-white font-display font-bold text-lg shadow-xl shadow-orange-950/40 active:scale-[0.98] transition cursor-pointer whitespace-nowrap"
+            >
+              <Play className="w-5 h-5 fill-current" />
+              Play Round {nextUnbeaten}
+            </button>
+
+            <button
+              onClick={() => {
+                sound.click();
+                setMode('adventure');
+                setScreen('LEVEL_SELECT');
+              }}
+              className="inline-flex items-center justify-center min-h-[54px] px-6 rounded-2xl bg-white/14 hover:bg-white/22 backdrop-blur-md border border-white/25 text-white font-semibold text-base active:scale-[0.98] transition cursor-pointer whitespace-nowrap"
+            >
+              All 10 Rounds
+            </button>
+          </div>
+
+          {/* Secondary Modes Row */}
+          <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm font-semibold text-cyan-50/95">
+            <button
+              onClick={() => {
+                sound.click();
+                setMode('freeplay');
+                setScreen('LEVEL_SELECT');
+              }}
+              className="inline-flex items-center gap-2 min-h-[40px] hover:text-amber-300 transition cursor-pointer whitespace-nowrap"
+            >
+              <Sparkles className="w-4 h-4 text-amber-300" />
+              Free Play
+            </button>
+            <button
+              onClick={() => handleStartSurvival(1)}
+              className="inline-flex items-center gap-2 min-h-[40px] hover:text-orange-300 transition cursor-pointer whitespace-nowrap"
+            >
+              <Flame className="w-4 h-4 text-orange-400" />
+              Survival Mode
+            </button>
+            <button
+              onClick={() => {
+                sound.click();
+                setScreen('MULTIPLAYER');
+              }}
+              className="inline-flex items-center gap-2 min-h-[40px] hover:text-cyan-300 transition cursor-pointer whitespace-nowrap"
+            >
+              <Users className="w-4 h-4 text-cyan-300" />
+              Host Multiplayer
+            </button>
+          </div>
+
+          {/* Mobile PWA install button */}
+          <div className="mt-5 sm:hidden">
+            <PWAInstallButton />
+          </div>
+
+          {/* Clean unboxed progress summary */}
+          <div className="mt-8 pt-4 border-t border-white/15 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs sm:text-sm text-cyan-100/80 font-mono-num">
+            <span>{totalStars}/30 Stars</span>
+            <span aria-hidden="true">·</span>
+            <span>{save.coins} Coins</span>
+            {save.survivalBestSaved > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>Survival Best {save.survivalBestSaved}</span>
+              </>
+            )}
+          </div>
+        </div>
+      </main>
+
+      <OfflineIndicator />
+    </div>
+  );
+}
+
+export default App;
