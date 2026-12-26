@@ -2051,6 +2051,7 @@ export class DownstreamEngine {
     const ts = this.tScale;
     const tw = GW * ts;
     const th = GH * ts;
+    const wlPy = Math.round((this.level.waterLineY / WORLD_H) * th);
 
     const sample = (gx: number, gy: number): number => {
       if (gx < 0 || gx >= GW || gy < 0 || gy >= GH) return MAT_EMPTY;
@@ -2090,110 +2091,172 @@ export class DownstreamEngine {
         }
 
         const above2Empty = gy <= 1 || sample(gx, gy - 2) === MAT_EMPTY;
+        const above3Empty = gy <= 2 || sample(gx, gy - 3) === MAT_EMPTY;
         const below2Empty = gy >= GH - 2 || sample(gx, gy + 2) === MAT_EMPTY;
         const isTopLip = nUp && sy < 0.25;
         const isBotLip = nDown && sy > 0.25;
+        const isSideEdge = nLeft || nRight;
+
+        // Cavity ambient occlusion — interior rock core is deeper, sunlit rims pop crisply
+        const rockNeighbors =
+          (sample(gx - 2, gy) !== MAT_EMPTY ? 1 : 0) +
+          (sample(gx + 2, gy) !== MAT_EMPTY ? 1 : 0) +
+          (sample(gx, gy - 2) !== MAT_EMPTY ? 1 : 0) +
+          (sample(gx, gy + 2) !== MAT_EMPTY ? 1 : 0);
+        const coreAO = rockNeighbors === 4 ? -16 : rockNeighbors === 3 ? -6 : 0;
 
         // Rich top-left 3D directional lighting & warm/cool ambient occlusion
-        let light = 0;
-        if (nUp || nLeft) light += 28;
-        else if (above2Empty) light += 12;
-        if (nDown || nRight) light -= 30;
-        else if (below2Empty) light -= 14;
-        if (isTopLip) light += 14;
-        if (isBotLip) light -= 16;
+        let light = coreAO;
+        if (nUp) light += 34;
+        else if (above2Empty) light += 15;
+        else if (above3Empty) light += 5;
+        if (nLeft) light += 22;
+        if (nDown) light -= 34;
+        else if (below2Empty) light -= 16;
+        if (nRight) light -= 18;
+        if (isTopLip) light += 18;
+        if (isBotLip) light -= 18;
 
-        // Higher-frequency organic geological strata & grain
-        const wave = Math.sin(py * 0.23 + Math.sin(px * 0.08) * 2.4) * 14;
-        const micro = Math.sin(px * 0.35 + py * 0.19) * 6;
+        // Multi-octave geological strata, fissures & organic micro-grain
+        const warp = Math.sin(px * 0.055 + py * 0.025) * 4.2 + Math.cos(px * 0.13) * 1.4;
+        const wave = Math.sin((py + warp) * 0.24) * 16;
+        const band2 = Math.cos((py - warp * 0.7) * 0.095) * 11;
+        const micro = Math.sin(px * 0.37 + py * 0.21) * 7;
         const grain = (((px * 73 + py * 151) ^ (px * 13)) & 15) - 8;
+        const crack = Math.abs(Math.sin(px * 0.09 + Math.sin(py * 0.14) * 1.8));
+        const fissure = crack > 0.965 && !nUp ? -28 : 0;
+
+        // Wet darkened tide band right near the ocean surface
+        const nearWater = py >= wlPy - 18 && py <= wlPy + 22 ? -18 : 0;
 
         let r = 0;
         let g = 0;
         let b = 0;
 
         if (mat === MAT_ROCK) {
-          r = pal.rockBase[0] + wave * 0.72 + micro + grain * 0.8 + light * 0.9;
-          g = pal.rockBase[1] + wave * 0.68 + micro + grain * 0.7 + light * 0.9;
-          b = pal.rockBase[2] + wave * 0.78 + micro + grain * 0.8 + light * 1.0;
+          r = pal.rockBase[0] + wave * 0.72 + band2 * 0.55 + micro + grain * 0.8 + fissure + light * 0.9 + nearWater;
+          g = pal.rockBase[1] + wave * 0.68 + band2 * 0.5 + micro + grain * 0.7 + fissure + light * 0.9 + nearWater * 0.7;
+          b = pal.rockBase[2] + wave * 0.78 + band2 * 0.65 + micro + grain * 0.8 + fissure + light * 1.0 + nearWater * 0.4;
+
+          // Embedded river/mineral highlights for handcrafted rock polish
+          const pebbleHash = (px * 19 + py * 37) % 131;
+          if (pebbleHash === 0 && !isTopLip) {
+            r += 24;
+            g += 26;
+            b += 28;
+          } else if (biome === 'canyon' && pebbleHash === 53 && !nUp) {
+            // Subtle turquoise mineral vein flecks inside desert canyon rock
+            r = 56;
+            g = 192;
+            b = 186;
+          }
+
           if (nUp && biome === 'tropical') {
-            r += 10;
-            g += 34;
-            b += 12;
+            r += 6;
+            g += 44;
+            b += 14;
           } else if (nUp && biome === 'arctic') {
-            r = Math.min(255, r + 102);
-            g = Math.min(255, g + 122);
-            b = Math.min(255, b + 140);
+            r = Math.min(255, r + 114);
+            g = Math.min(255, g + 132);
+            b = Math.min(255, b + 148);
           } else if (nUp && biome === 'canyon') {
-            r += 38;
-            g += 20;
+            r += 46;
+            g += 24;
             b += 4;
           }
-          // Glossy wet rim shimmer on sunlit bevels
+
+          // Glossy wet rim shimmer on sunlit bevels & cool cyan bounce under overhangs
           if (isTopLip) {
-            r += 18;
-            g += 20;
-            b += 22;
+            r += 22;
+            g += 24;
+            b += 26;
+          } else if (isBotLip) {
+            r -= 8;
+            g += 6;
+            b += 16;
+          }
+          // Subtle crisp outer rim outline for instant figure-ground pop
+          if (isSideEdge && (sx < 0.08 || sx > 0.92)) {
+            r -= 16;
+            g -= 14;
+            b -= 10;
           }
         } else if (mat === MAT_DIRT) {
-          if (nUp || (above2Empty && biome === 'tropical')) {
+          if (nUp || (above2Empty && biome === 'tropical') || (above2Empty && biome === 'arctic')) {
             if (biome === 'tropical') {
-              const blade = (px + py) % 4 === 0 ? 18 : 0;
-              r = pal.dirtTop[0] + blade + micro * 0.6 + light * 0.4;
-              g = pal.dirtTop[1] + blade * 1.2 + micro * 0.8 + light * 0.65;
+              const blade = (px + py) % 4 === 0 ? 22 : (px * 3 + py) % 7 === 0 ? -12 : 0;
+              r = pal.dirtTop[0] + blade * 0.7 + micro * 0.5 + light * 0.42;
+              g = pal.dirtTop[1] + blade * 1.2 + micro * 0.7 + light * 0.65;
               b = pal.dirtTop[2] + light * 0.3;
               // Vivid tropical wildflowers (golden, hibiscus pink, bright coral) along grass tops
-              if (isTopLip && (px * 29 + py * 7) % 41 === 0) {
+              if (isTopLip && (px * 29 + py * 7) % 37 === 0) {
                 r = 254;
                 g = 240;
                 b = 68;
-              } else if (isTopLip && (px * 19 + py * 13) % 53 === 0) {
+              } else if (isTopLip && (px * 19 + py * 13) % 47 === 0) {
                 r = 255;
                 g = 110;
                 b = 152;
-              } else if (isTopLip && (px * 11 + py * 23) % 67 === 0) {
+              } else if (isTopLip && (px * 11 + py * 23) % 59 === 0) {
                 r = 255;
                 g = 166;
                 b = 62;
               }
             } else if (biome === 'arctic') {
-              r = 234 + grain * 0.4 + (isTopLip ? 16 : 0);
-              g = 247 + grain * 0.4 + (isTopLip ? 8 : 0);
+              const sparkle = (px * 43 + py * 19) % 71 === 0 ? 24 : 0;
+              r = 228 + grain * 0.4 + sparkle + (isTopLip ? 24 : 0);
+              g = 244 + grain * 0.4 + sparkle + (isTopLip ? 12 : 0);
               b = 255;
             } else {
-              r = pal.dirtTop[0] + wave * 0.6 + light * 0.5;
-              g = pal.dirtTop[1] + wave * 0.5 + light * 0.45;
-              b = pal.dirtTop[2] + grain;
+              // Sun-baked ochre sandstone caprock
+              r = pal.dirtTop[0] + wave * 0.55 + micro * 0.4 + light * 0.55;
+              g = pal.dirtTop[1] + wave * 0.42 + micro * 0.3 + light * 0.45;
+              b = pal.dirtTop[2] + grain * 0.9;
             }
           } else {
-            const band = Math.sin(py * 0.28 + px * 0.04) * 16;
-            const pebble = ((px * 31 + py * 17) % 29 === 0 ? -18 : 0);
-            r = pal.dirtBase[0] + band + pebble + grain * 0.9 + light * 0.7;
-            g = pal.dirtBase[1] + band * 0.72 + pebble + grain * 0.7 + light * 0.6;
-            b = pal.dirtBase[2] + band * 0.48 + pebble + grain * 0.5 + light * 0.5;
+            // Layered sedimentary soil / terracotta sandstone / packed glacier ice-snow
+            const strata = Math.sin((py + warp * 0.65) * 0.32) * 18;
+            const stripe = biome === 'canyon' ? Math.sin(py * 0.58) * 12 : 0;
+            const pebble = (px * 31 + py * 17) % 23 === 0 ? -22 : (px * 23 + py * 41) % 37 === 0 ? 18 : 0;
+            r = pal.dirtBase[0] + strata + stripe + pebble + grain * 0.9 + light * 0.7 + nearWater;
+            g = pal.dirtBase[1] + strata * 0.7 + stripe * 0.5 + pebble + grain * 0.7 + light * 0.6 + nearWater * 0.6;
+            b = pal.dirtBase[2] + strata * 0.45 + pebble * 0.7 + grain * 0.5 + light * 0.5 + nearWater * 0.3;
+
+            // Subtle crisp seam where destructible dirt touches solid bedrock so players read bombable walls effortlessly
+            const touchesRock =
+              sample(gx, gy - 1) === MAT_ROCK ||
+              sample(gx, gy + 1) === MAT_ROCK ||
+              sample(gx - 1, gy) === MAT_ROCK ||
+              sample(gx + 1, gy) === MAT_ROCK;
+            if (touchesRock && (px + py) % 3 === 0) {
+              r -= 24;
+              g -= 22;
+              b -= 18;
+            }
           }
         } else if (mat === MAT_PLANT) {
-          const braid = Math.sin((px + py) * 0.44) * 22;
-          r = 18 + Math.max(0, braid * 0.45) + (nUp ? 28 : 0) + light * 0.45;
-          g = 152 + braid + (nUp ? 44 : 0) + light * 0.75;
-          b = 76 + Math.max(0, braid * 0.45) + light * 0.4;
+          const braid = Math.sin((px + py) * 0.44) * 24 + Math.cos((px - py) * 0.3) * 10;
+          r = 16 + Math.max(0, braid * 0.45) + (nUp ? 34 : 0) + light * 0.45;
+          g = 158 + braid + (nUp ? 46 : 0) + light * 0.75;
+          b = 78 + Math.max(0, braid * 0.45) + light * 0.4;
           if (isTopLip && (px * 13) % 17 === 0) {
-            r = 190;
-            g = 242;
-            b = 100;
+            r = 198;
+            g = 248;
+            b = 104;
           }
         } else if (mat === MAT_ICE) {
-          const facet = ((px * 5 + py * 3) % 13 === 0 ? 38 : 0) + Math.sin(px * 0.16 - py * 0.16) * 16;
-          r = 128 + facet + (nUp ? 68 : 0) + light * 0.7;
-          g = 224 + facet * 0.6 + (nUp ? 28 : 0) + light * 0.6;
-          b = 250 + (nUp ? 5 : 0);
-          alpha = 232;
+          const facet =
+            ((px * 5 + py * 3) % 13 === 0 ? 44 : 0) + Math.sin(px * 0.16 - py * 0.16) * 20;
+          r = 122 + facet + (nUp ? 72 : 0) + light * 0.75;
+          g = 224 + facet * 0.65 + (nUp ? 30 : 0) + light * 0.65;
+          b = 252 + (nUp ? 3 : 0);
+          alpha = 236;
         } else if (mat === MAT_GATE) {
           const stripe = Math.floor((px + py) / 6) % 2 === 0;
           const rivet = (px % 10 === 2 || px % 10 === 3) && (py % 10 === 2 || py % 10 === 3);
-          r = (rivet ? 254 : stripe ? 245 : 64) + light * 0.6;
-          g = (rivet ? 240 : stripe ? 165 : 78) + light * 0.5;
-          b = (rivet ? 138 : stripe ? 22 : 98) + light * 0.5;
+          r = (rivet ? 254 : stripe ? 248 : 58) + light * 0.6;
+          g = (rivet ? 240 : stripe ? 166 : 74) + light * 0.5;
+          b = (rivet ? 138 : stripe ? 24 : 96) + light * 0.5;
         }
 
         data[p] = Math.max(0, Math.min(255, r));
@@ -2204,6 +2267,161 @@ export class DownstreamEngine {
     }
 
     this.terrainCtx.putImageData(this.terrainImg, 0, 0);
+    this.decorateTerrainCanvas();
+  }
+
+  /**
+   * Baked vector surface dressing (0 FPS cost during gameplay!) painted directly
+   * onto the offscreen terrain canvas whenever terrain changes.
+   */
+  private decorateTerrainCanvas() {
+    const ctx = this.terrainCtx;
+    const biome = this.level.biome;
+    const ts = this.tScale;
+
+    const sample = (gx: number, gy: number): number => {
+      if (gx < 0 || gx >= GW || gy < 0 || gy >= GH) return MAT_EMPTY;
+      return this.grid[gy * GW + gx];
+    };
+
+    const hash = (x: number, y: number, salt: number): number => {
+      const n = Math.sin(x * 12.9898 + y * 78.233 + salt * 37.719) * 43758.5453;
+      return n - Math.floor(n);
+    };
+
+    ctx.save();
+    for (let gy = 2; gy < GH - 4; gy++) {
+      for (let gx = 2; gx < GW - 2; gx++) {
+        const mat = sample(gx, gy);
+        if (mat === MAT_EMPTY || mat === MAT_GATE) continue;
+        const aboveEmpty = sample(gx, gy - 1) === MAT_EMPTY;
+        const belowEmpty = sample(gx, gy + 1) === MAT_EMPTY;
+        const px = (gx + 0.5) * ts;
+        const py = gy * ts;
+        const h1 = hash(gx, gy, 1);
+
+        // TOP SURFACE FLORA & CRYSTALS
+        if (aboveEmpty && sample(gx, gy - 2) === MAT_EMPTY) {
+          if (mat === MAT_PLANT && h1 < 0.28) {
+            // Sprouting lime leaves on player-grown plant dams
+            ctx.fillStyle = h1 < 0.14 ? '#86efac' : '#4ade80';
+            ctx.beginPath();
+            ctx.ellipse(px - 1.5, py - 1.2, 2.2, 1.1, -0.5, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (biome === 'tropical' && (mat === MAT_DIRT || mat === MAT_ROCK)) {
+            if (h1 < 0.34) {
+              // Lush overhanging grass tufts
+              ctx.strokeStyle = h1 < 0.17 ? '#4ade80' : '#22c55e';
+              ctx.lineWidth = 1.1;
+              ctx.beginPath();
+              ctx.moveTo(px, py + 0.5);
+              ctx.quadraticCurveTo(px - 1.8, py - 2.4, px - 2.8, py - 3.6);
+              ctx.moveTo(px, py + 0.5);
+              ctx.quadraticCurveTo(px + 1.4, py - 2.8, px + 2.4, py - 3.8);
+              ctx.stroke();
+            } else if (h1 > 0.945 && sample(gx + 1, gy) !== MAT_EMPTY && sample(gx - 1, gy) !== MAT_EMPTY) {
+              // Miniature hibiscus / palm fern rosette on sunlit dirt
+              ctx.fillStyle = '#15803d';
+              ctx.beginPath();
+              ctx.ellipse(px - 2.8, py - 1.6, 3.4, 1.3, -0.45, 0, Math.PI * 2);
+              ctx.ellipse(px + 2.8, py - 1.6, 3.4, 1.3, 0.45, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = h1 > 0.975 ? '#fb7185' : '#fde047';
+              ctx.beginPath();
+              ctx.arc(px, py - 2.2, 1.7, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          } else if (biome === 'canyon' && (mat === MAT_DIRT || mat === MAT_ROCK)) {
+            if (h1 > 0.955 && sample(gx + 1, gy) !== MAT_EMPTY && sample(gx - 1, gy) !== MAT_EMPTY) {
+              // Cute stylized desert cactus perched on sunlit mesa top
+              ctx.fillStyle = '#16a34a';
+              ctx.beginPath();
+              ctx.roundRect(px - 1.4, py - 6.8, 2.8, 7.2, 1.2);
+              ctx.roundRect(px - 3.8, py - 4.4, 2.6, 1.5, 0.7);
+              ctx.roundRect(px - 3.8, py - 6.2, 1.4, 2.6, 0.7);
+              ctx.fill();
+              ctx.fillStyle = '#86efac';
+              ctx.fillRect(px - 0.6, py - 6.2, 0.7, 5.2);
+            } else if (h1 < 0.14) {
+              // Warm canyon dry grass / desert pebble
+              ctx.fillStyle = '#d97706';
+              ctx.beginPath();
+              ctx.ellipse(px, py - 0.4, 2.1, 1.0, 0, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          } else if (biome === 'arctic') {
+            if (h1 > 0.94) {
+              // Sparkling diamond snow glint on ice/snow ledges
+              ctx.fillStyle = 'rgba(255,255,255,0.92)';
+              ctx.beginPath();
+              ctx.moveTo(px, py - 3.4);
+              ctx.lineTo(px + 0.9, py - 1.0);
+              ctx.lineTo(px + 3.0, py - 0.3);
+              ctx.lineTo(px + 0.9, py + 0.5);
+              ctx.lineTo(px, py + 2.6);
+              ctx.lineTo(px - 0.9, py + 0.5);
+              ctx.lineTo(px - 3.0, py - 0.3);
+              ctx.lineTo(px - 0.9, py - 1.0);
+              ctx.closePath();
+              ctx.fill();
+            } else if (h1 < 0.08 && mat === MAT_DIRT && sample(gx + 1, gy) !== MAT_EMPTY) {
+              // Tiny frosted pine silhouette on wide snowy shelf
+              ctx.fillStyle = '#0f766e';
+              ctx.beginPath();
+              ctx.moveTo(px, py - 7.8);
+              ctx.lineTo(px + 3.2, py - 1.0);
+              ctx.lineTo(px - 3.2, py - 1.0);
+              ctx.closePath();
+              ctx.fill();
+              ctx.fillStyle = '#e0f2fe';
+              ctx.beginPath();
+              ctx.moveTo(px, py - 7.8);
+              ctx.lineTo(px + 1.8, py - 4.0);
+              ctx.lineTo(px - 1.8, py - 4.0);
+              ctx.closePath();
+              ctx.fill();
+            }
+          }
+        }
+
+        // UNDERSIDE OVERHANG DRESSING (Hanging vines, canyon roots, gleaming icicles)
+        if (belowEmpty && sample(gx, gy + 2) === MAT_EMPTY) {
+          const by = (gy + 1) * ts;
+          if (biome === 'tropical' && h1 > 0.87) {
+            const len = 4 + h1 * 9;
+            ctx.strokeStyle = h1 > 0.93 ? '#16a34a' : '#15803d';
+            ctx.lineWidth = 1.0;
+            ctx.beginPath();
+            ctx.moveTo(px, by - 0.5);
+            ctx.quadraticCurveTo(px + (h1 > 0.93 ? 2 : -2), by + len * 0.5, px, by + len);
+            ctx.stroke();
+            ctx.fillStyle = '#4ade80';
+            ctx.beginPath();
+            ctx.arc(px, by + len, 1.15, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (biome === 'arctic' && h1 > 0.78) {
+            // Gleaming translucent icicle hanging from underside
+            const len = 3.5 + (h1 - 0.78) * 38;
+            ctx.fillStyle = 'rgba(207, 250, 254, 0.88)';
+            ctx.beginPath();
+            ctx.moveTo(px - 1.4, by - 0.4);
+            ctx.lineTo(px + 1.4, by - 0.4);
+            ctx.lineTo(px, by + len);
+            ctx.closePath();
+            ctx.fill();
+          } else if (biome === 'canyon' && h1 > 0.9) {
+            const len = 3 + (h1 - 0.9) * 55;
+            ctx.strokeStyle = 'rgba(120, 53, 15, 0.75)';
+            ctx.lineWidth = 0.85;
+            ctx.beginPath();
+            ctx.moveTo(px, by - 0.5);
+            ctx.lineTo(px + (h1 > 0.95 ? 1.8 : -1.6), by + len);
+            ctx.stroke();
+          }
+        }
+      }
+    }
+    ctx.restore();
   }
 
   private render() {
