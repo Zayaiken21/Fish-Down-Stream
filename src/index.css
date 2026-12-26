@@ -210,12 +210,12 @@
 
 @media (orientation: portrait) and (max-width: 767px) {
   .title-top-spacer {
-    flex: 1 1 0%;
+    flex: 1.55 1 0%;
   }
 
   .title-bottom-spacer {
-    flex: 0 0 0.75rem;
-    min-height: 0.75rem;
+    flex: 0.48 1 0%;
+    min-height: 2.25rem;
   }
 
   .title-dock-title {

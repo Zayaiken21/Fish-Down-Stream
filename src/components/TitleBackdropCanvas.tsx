@@ -15,6 +15,21 @@ interface LagoonFish {
   leapBaseV: number;
 }
 
+interface CascadeFish {
+  lane: 0 | 1; // 0 = upper cliff waterfall, 1 = main wide waterfall
+  t: number; // 0..1 progress pouring down the waterfall
+  speed: number;
+  lateral: number; // -1..1 offset across cascade width
+  wobbleAmp: number;
+  wobbleFreq: number;
+  arcOut: number; // natural outward tumble parabola
+  phase: number;
+  size: number;
+  species: 'clown' | 'tang' | 'gold' | 'teal';
+  spin: number;
+  dropletTimer: number;
+}
+
 interface FallRibbon {
   lane: 0 | 1 | 2;
   t: number; // 0..1 progress down the exact painted waterfall stream
@@ -73,11 +88,11 @@ interface Bird {
 // Exact normalized coordinates measured directly from hero_lagoon_title_1798319770460.jpg
 const WATERFALL_PATHS = [
   // 0: Upper right cliff waterfall -> upper pool splash basin
-  { x0: 0.886, y0: 0.082, x1: 0.858, y1: 0.285, halfW: 0.015 },
+  { x0: 0.886, y0: 0.082, x1: 0.858, y1: 0.285, halfW: 0.017 },
   // 1: Main wide lower waterfall -> lagoon splash basin
-  { x0: 0.708, y0: 0.348, x1: 0.672, y1: 0.752, halfW: 0.022 },
+  { x0: 0.708, y0: 0.348, x1: 0.672, y1: 0.752, halfW: 0.025 },
   // 2: Right secondary lower waterfall
-  { x0: 0.788, y0: 0.382, x1: 0.768, y1: 0.575, halfW: 0.012 },
+  { x0: 0.788, y0: 0.382, x1: 0.768, y1: 0.575, halfW: 0.014 },
 ];
 
 // Open painted turquoise lagoon polygon (excludes left brown cliff, pier deck, and right jungle)
@@ -99,6 +114,8 @@ const LAGOON_WATER_POLY: Array<[number, number]> = [
   [0.14, 0.88],
   [0.135, 0.78],
 ];
+
+const SPECIES_LIST: LagoonFish['species'][] = ['clown', 'tang', 'gold', 'teal'];
 
 export const TitleBackdropCanvas: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -148,36 +165,55 @@ export const TitleBackdropCanvas: React.FC = () => {
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
     // Seed waterfall ribbons strictly inside the 3 exact painted streams
-    const ribbons: FallRibbon[] = Array.from({ length: 120 }, (_, i) => {
-      const lane: 0 | 1 | 2 = i < 36 ? 0 : i < 96 ? 1 : 2;
+    const ribbons: FallRibbon[] = Array.from({ length: 165 }, (_, i) => {
+      const lane: 0 | 1 | 2 = i < 48 ? 0 : i < 130 ? 1 : 2;
       return {
         lane,
         t: Math.random(),
-        offset: (Math.random() - 0.5) * 1.9,
-        speed: lane === 1 ? 0.65 + Math.random() * 0.55 : 0.78 + Math.random() * 0.5,
-        len: 0.1 + Math.random() * 0.16,
-        width: lane === 1 ? 2.2 + Math.random() * 2.5 : 1.5 + Math.random() * 1.8,
-        alpha: 0.25 + Math.random() * 0.5,
+        offset: (Math.random() - 0.5) * 2.0,
+        speed: lane === 1 ? 0.78 + Math.random() * 0.65 : 0.92 + Math.random() * 0.62,
+        len: 0.09 + Math.random() * 0.16,
+        width: lane === 1 ? 2.4 + Math.random() * 3.0 : 1.6 + Math.random() * 2.0,
+        alpha: 0.28 + Math.random() * 0.54,
+      };
+    });
+
+    // Dedicated glossy 3D fish pouring & tumbling right down the falling waterfalls!
+    const cascadeFish: CascadeFish[] = Array.from({ length: 11 }, (_, i) => {
+      const lane: 0 | 1 = i < 3 ? 0 : 1;
+      return {
+        lane,
+        t: (i / 11 + Math.random() * 0.08) % 1,
+        speed: lane === 1 ? 0.42 + Math.random() * 0.22 : 0.55 + Math.random() * 0.25,
+        lateral: (Math.random() - 0.5) * 1.45,
+        wobbleAmp: 0.005 + Math.random() * 0.006,
+        wobbleFreq: 7 + Math.random() * 5,
+        arcOut: lane === 1 ? 0.012 + Math.random() * 0.02 : 0.007 + Math.random() * 0.01,
+        phase: Math.random() * Math.PI * 2,
+        size: lane === 1 ? 0.012 + Math.random() * 0.0045 : 0.0085 + Math.random() * 0.0025,
+        species: SPECIES_LIST[i % SPECIES_LIST.length],
+        spin: (Math.random() - 0.5) * 0.35,
+        dropletTimer: Math.random() * 0.08,
       };
     });
 
     const mist: MistPlume[] = [];
     const splashes: SplashDrop[] = [];
     const ripples: RippleRing[] = [];
+    let basinRippleTimer = 0;
 
     // Underwater fish swim strictly inside the open left-center lagoon (never over cliffs or pier!)
-    const fishSchool: LagoonFish[] = Array.from({ length: 11 }, (_, i) => {
-      const speciesList: LagoonFish['species'][] = ['clown', 'tang', 'gold', 'teal'];
-      const depth = i < 4 ? 0.25 : i < 8 ? 0.55 : 0.85;
-      const v = 0.72 + (i % 5) * 0.048 + Math.random() * 0.015;
+    const fishSchool: LagoonFish[] = Array.from({ length: 14 }, (_, i) => {
+      const depth = i < 5 ? 0.25 : i < 10 ? 0.58 : 0.9;
+      const v = 0.7 + (i % 6) * 0.045 + Math.random() * 0.014;
       const dir = i % 2 === 0 ? 1 : -1;
       return {
-        u: 0.18 + Math.random() * 0.28,
+        u: 0.16 + Math.random() * 0.34,
         v,
-        vu: dir * (0.018 + Math.random() * 0.022) * (0.55 + depth * 0.55),
+        vu: dir * (0.02 + Math.random() * 0.026) * (0.58 + depth * 0.58),
         vv: 0,
-        size: (0.0085 + Math.random() * 0.004) * (0.68 + depth * 0.45),
-        species: speciesList[i % speciesList.length],
+        size: (0.0095 + Math.random() * 0.0042) * (0.68 + depth * 0.45),
+        species: SPECIES_LIST[i % SPECIES_LIST.length],
         phase: Math.random() * Math.PI * 2,
         depth,
         leaping: false,
@@ -186,16 +222,16 @@ export const TitleBackdropCanvas: React.FC = () => {
     });
 
     // Shimmering animated water surface glints & flowing current streaks strictly in open water
-    const sparkles: WaterSparkle[] = Array.from({ length: 42 }, (_, i) => {
-      const v = 0.662 + Math.pow(i / 42, 0.9) * 0.31;
+    const sparkles: WaterSparkle[] = Array.from({ length: 56 }, (_, i) => {
+      const v = 0.66 + Math.pow(i / 56, 0.92) * 0.32;
       const depthT = (v - 0.654) / 0.346;
       return {
-        u: 0.12 + Math.random() * (0.36 + depthT * 0.18),
+        u: 0.12 + Math.random() * (0.4 + depthT * 0.18),
         v,
-        vu: 0.008 + depthT * 0.024,
-        w: 0.012 + depthT * 0.036,
+        vu: 0.012 + depthT * 0.032,
+        w: 0.014 + depthT * 0.04,
         phase: Math.random() * Math.PI * 2,
-        speed: 2.2 + Math.random() * 2.8,
+        speed: 2.4 + Math.random() * 3.0,
       };
     });
 
@@ -216,27 +252,26 @@ export const TitleBackdropCanvas: React.FC = () => {
       const isPortrait = viewAspect < imgAspect * 0.78;
 
       if (isPortrait) {
-        // Fit the entire scenic island + waterfalls horizontally without cutting off sides
         const skyGrad = ctx.createLinearGradient(0, 0, 0, height * 0.52);
-        skyGrad.addColorStop(0, '#2ea4c8');
-        skyGrad.addColorStop(0.55, '#6ccbe0');
+        skyGrad.addColorStop(0, '#279bc2');
+        skyGrad.addColorStop(0.55, '#68c8de');
         skyGrad.addColorStop(1, '#b8f0f7');
         ctx.fillStyle = skyGrad;
         ctx.fillRect(0, 0, width, height);
 
-        const deepGrad = ctx.createLinearGradient(0, height * 0.48, 0, height);
-        deepGrad.addColorStop(0, '#1393b0');
-        deepGrad.addColorStop(0.55, '#075266');
-        deepGrad.addColorStop(1, '#03202a');
+        const deepGrad = ctx.createLinearGradient(0, height * 0.46, 0, height);
+        deepGrad.addColorStop(0, '#16a3be');
+        deepGrad.addColorStop(0.42, '#08677f');
+        deepGrad.addColorStop(1, '#031e28');
         ctx.fillStyle = deepGrad;
-        ctx.fillRect(0, height * 0.48, width, height * 0.52);
+        ctx.fillRect(0, height * 0.46, width, height * 0.54);
 
-        const fitScale = (width / bg.naturalWidth) * (1.03 + Math.sin(t * 0.16) * 0.008);
+        const fitScale = (width / bg.naturalWidth) * (1.035 + Math.sin(t * 0.18) * 0.008);
         const drawW = bg.naturalWidth * fitScale;
         const drawH = bg.naturalHeight * fitScale;
         let ox = (width - drawW) * 0.5 - px * 6;
         ox = Math.max(width - drawW, Math.min(0, ox));
-        const oy = height * 0.46 - drawH * 0.5 - py * 4;
+        const oy = height * 0.44 - drawH * 0.5 - py * 4;
         ctx.drawImage(bg, ox, oy, drawW, drawH);
 
         // Soft seamless sky feather above the painting
@@ -248,17 +283,17 @@ export const TitleBackdropCanvas: React.FC = () => {
           ctx.fillRect(0, oy - 2, width, drawH * 0.16 + 2);
         }
 
-        // Soft seamless ocean feather below the painting into deep flowing water
+        // Soft seamless ocean feather below the painting into deep flowing animated water
         const imgBot = oy + drawH;
-        const botFade = ctx.createLinearGradient(0, imgBot - drawH * 0.14, 0, imgBot + 6);
-        botFade.addColorStop(0, 'rgba(16, 134, 160, 0)');
-        botFade.addColorStop(1, '#1086a0');
+        const botFade = ctx.createLinearGradient(0, imgBot - drawH * 0.15, 0, imgBot + 10);
+        botFade.addColorStop(0, 'rgba(18, 152, 178, 0)');
+        botFade.addColorStop(1, '#1298b2');
         ctx.fillStyle = botFade;
-        ctx.fillRect(0, imgBot - drawH * 0.14, width, drawH * 0.14 + 6);
+        ctx.fillRect(0, imgBot - drawH * 0.15, width, drawH * 0.15 + 10);
 
         return { ox, oy, drawW, drawH, isPortrait: true };
       } else {
-        const zoom = 1.03 + Math.sin(t * 0.16) * 0.008;
+        const zoom = 1.03 + Math.sin(t * 0.18) * 0.008;
         const scale = Math.max(width / bg.naturalWidth, height / bg.naturalHeight) * zoom;
         const drawW = bg.naturalWidth * scale;
         const drawH = bg.naturalHeight * scale;
@@ -280,99 +315,155 @@ export const TitleBackdropCanvas: React.FC = () => {
       ctx.closePath();
     };
 
-    const drawSubmergedFish = (
-      f: LagoonFish,
-      t: number,
-      ox: number,
-      oy: number,
-      drawW: number,
-      drawH: number
-    ) => {
-      const fx = ox + f.u * drawW;
-      const fy = oy + f.v * drawH;
-      const s = f.size * drawW;
-      const facing = f.vu >= 0 ? 1 : -1;
-      const pitch = f.leaping ? Math.max(-0.75, Math.min(0.75, f.vv * 2.2 * facing)) : Math.sin(t * 2 + f.phase) * 0.08;
-      const wag = Math.sin(t * (f.depth < 0.4 ? 8 : 12) + f.phase) * s * 0.34;
+    const getPalette = (species: LagoonFish['species']) =>
+      species === 'gold'
+        ? { top: '#fef08a', mid: '#eab308', deep: '#854d0e', fin: '#facc15', stripe: '#fffbeb' }
+        : species === 'tang'
+          ? { top: '#7dd3fc', mid: '#0284c7', deep: '#082f49', fin: '#fde047', stripe: '#facc15' }
+          : species === 'teal'
+            ? { top: '#99f6e4', mid: '#0d9488', deep: '#042f2e', fin: '#5eead4', stripe: '#ccfbf1' }
+            : { top: '#fed7aa', mid: '#f97316', deep: '#7c2d12', fin: '#fb923c', stripe: '#f8fafc' };
 
+    const drawGlossyFish = (
+      x: number,
+      y: number,
+      s: number,
+      species: LagoonFish['species'],
+      pitch: number,
+      facing: number,
+      wag: number,
+      alpha: number,
+      t: number,
+      phase: number,
+      submergedDepth?: number // 0..1 when underwater, undefined when airborne/pouring
+    ) => {
+      const palette = getPalette(species);
       ctx.save();
-      ctx.translate(fx, fy);
+      ctx.translate(x, y);
       ctx.rotate(pitch);
       ctx.scale(facing, 1);
+      ctx.globalAlpha = alpha;
 
-      // True depth-based underwater absorption — far fish fade softly into turquoise depth!
-      ctx.globalAlpha = f.leaping ? 0.94 : 0.28 + f.depth * 0.4;
-
-      const palette =
-        f.species === 'gold'
-          ? { top: '#fef08a', mid: '#d9b526', deep: '#7a5d0e', stripe: '#e0f2fe' }
-          : f.species === 'tang'
-            ? { top: '#7dd3fc', mid: '#1e66b8', deep: '#0c3568', stripe: '#facc15' }
-            : f.species === 'teal'
-              ? { top: '#99f6e4', mid: '#0e8ea8', deep: '#084c61', stripe: '#ccfbf1' }
-              : { top: '#fdba74', mid: '#d96a2a', deep: '#6d2d0c', stripe: '#e0f2fe' };
-
-      // Soft bottom shadow sitting on the sandy lagoon bed below submerged fish
-      if (!f.leaping) {
-        ctx.fillStyle = 'rgba(4, 38, 52, 0.24)';
+      // Soft contact shadow on sandy lagoon bed beneath submerged fish
+      if (submergedDepth !== undefined) {
+        ctx.fillStyle = 'rgba(4, 38, 52, 0.26)';
         ctx.beginPath();
-        ctx.ellipse(-s * 0.1, s * 0.72, s * 0.85, s * 0.25, 0, 0, Math.PI * 2);
+        ctx.ellipse(-s * 0.1, s * 0.78, s * 0.88, s * 0.24, 0, 0, Math.PI * 2);
         ctx.fill();
+      } else {
+        // Subtle crisp airborne rim glow behind falling fish so they pop off the bright waterfall
+        ctx.shadowColor = 'rgba(4, 48, 66, 0.38)';
+        ctx.shadowBlur = 7;
       }
+
+      // Dorsal & ventral articulated fins
+      ctx.fillStyle = palette.fin;
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.25, -s * 0.42);
+      ctx.quadraticCurveTo(-s * 0.05, -s * 0.96, s * 0.32, -s * 0.48);
+      ctx.closePath();
+      ctx.fill();
 
       // Tail fin
       ctx.fillStyle = palette.deep;
       ctx.beginPath();
       ctx.moveTo(-s * 0.7, 0);
-      ctx.quadraticCurveTo(-s * 1.15, -s * 0.45 + wag * 0.5, -s * 1.5, -s * 0.68 + wag);
-      ctx.quadraticCurveTo(-s * 1.25, wag * 0.35, -s * 1.5, s * 0.68 + wag);
-      ctx.quadraticCurveTo(-s * 1.15, s * 0.45 + wag * 0.5, -s * 0.7, 0);
+      ctx.quadraticCurveTo(-s * 1.18, -s * 0.46 + wag * 0.5, -s * 1.56, -s * 0.72 + wag);
+      ctx.quadraticCurveTo(-s * 1.24, wag * 0.35, -s * 1.56, s * 0.72 + wag);
+      ctx.quadraticCurveTo(-s * 1.18, s * 0.46 + wag * 0.5, -s * 0.7, 0);
       ctx.fill();
 
-      // Volumetric body
-      const grad = ctx.createRadialGradient(s * 0.14, -s * 0.24, s * 0.1, 0, 0, s * 1.1);
+      // Volumetric 3D body gradient
+      ctx.shadowBlur = 0;
+      const grad = ctx.createRadialGradient(s * 0.18, -s * 0.24, s * 0.08, 0, 0, s * 1.15);
       grad.addColorStop(0, palette.top);
-      grad.addColorStop(0.55, palette.mid);
+      grad.addColorStop(0.5, palette.mid);
       grad.addColorStop(1, palette.deep);
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.ellipse(0, 0, s, s * 0.58, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Subtle markings
-      if (f.species === 'clown') {
+      // Species markings
+      if (species === 'clown') {
         ctx.fillStyle = palette.stripe;
         ctx.beginPath();
-        ctx.ellipse(-s * 0.08, 0, s * 0.14, s * 0.55, 0.1, 0, Math.PI * 2);
+        ctx.ellipse(-s * 0.1, 0, s * 0.14, s * 0.55, 0.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(s * 0.34, 0, s * 0.09, s * 0.48, -0.06, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (species === 'tang') {
+        ctx.fillStyle = palette.stripe;
+        ctx.beginPath();
+        ctx.ellipse(-s * 0.52, 0, s * 0.16, s * 0.34, 0.15, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Water absorption veil right OVER the submerged fish body so it looks genuinely UNDERWATER!
-      if (!f.leaping) {
-        const absorb = 0.62 - f.depth * 0.34;
+      // Water absorption veil right OVER submerged fish so they sit genuinely UNDER water
+      if (submergedDepth !== undefined) {
+        const absorb = 0.58 - submergedDepth * 0.34;
         ctx.fillStyle = `rgba(18, 178, 206, ${absorb})`;
         ctx.beginPath();
         ctx.ellipse(0, 0, s, s * 0.58, 0, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Shimmering sunlight caustic line dancing across the fish's back
-      const caustic = 0.2 + (Math.sin(t * 5.2 + f.phase) + 1) * 0.16;
-      ctx.fillStyle = `rgba(224, 253, 255, ${caustic})`;
+      // Wet specular highlight / sunlight caustic gleam across back
+      const caustic = submergedDepth !== undefined ? 0.22 + (Math.sin(t * 5.2 + phase) + 1) * 0.18 : 0.62;
+      ctx.fillStyle = `rgba(240, 253, 255, ${caustic})`;
       ctx.beginPath();
-      ctx.ellipse(s * 0.08, -s * 0.22, s * 0.42, s * 0.11, -0.15, 0, Math.PI * 2);
+      ctx.ellipse(s * 0.1, -s * 0.24, s * 0.46, s * 0.12, -0.15, 0, Math.PI * 2);
       ctx.fill();
 
-      // Tiny crisp eye
-      ctx.fillStyle = '#e0f2fe';
+      // Crisp glossy eye
+      ctx.fillStyle = '#f8fafc';
       ctx.beginPath();
-      ctx.arc(s * 0.44, -s * 0.12, s * 0.17, 0, Math.PI * 2);
+      ctx.arc(s * 0.46, -s * 0.11, s * 0.18, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#0f172a';
       ctx.beginPath();
-      ctx.arc(s * 0.48, -s * 0.12, s * 0.1, 0, Math.PI * 2);
+      ctx.arc(s * 0.5, -s * 0.11, s * 0.11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(s * 0.53, -s * 0.15, s * 0.04, 0, Math.PI * 2);
       ctx.fill();
 
+      ctx.restore();
+    };
+
+    const drawWaterSwells = (
+      xStart: number,
+      yTop: number,
+      spanW: number,
+      spanH: number,
+      t: number,
+      layers: number,
+      alphaScale: number
+    ) => {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      // 1. Animated caustic interference mesh ribbons
+      for (let i = 0; i < layers; i++) {
+        const yBase = yTop + ((i + 0.5) / layers) * spanH;
+        const speed = 22 + (i % 3) * 14;
+        const amp = 2.6 + (i / layers) * 4.2;
+        ctx.strokeStyle =
+          i % 2 === 0
+            ? `rgba(186, 250, 255, ${0.14 * alphaScale})`
+            : `rgba(103, 232, 249, ${0.12 * alphaScale})`;
+        ctx.lineWidth = 1.4 + (i / layers) * 1.4;
+        ctx.beginPath();
+        for (let x = xStart; x <= xStart + spanW + 18; x += 18) {
+          const wave =
+            Math.sin((x - t * speed) * 0.028 + i * 1.7) * amp +
+            Math.cos((x + t * speed * 0.6) * 0.052 + i * 0.9) * (amp * 0.45);
+          if (x === xStart) ctx.moveTo(x, yBase + wave);
+          else ctx.lineTo(x, yBase + wave);
+        }
+        ctx.stroke();
+      }
       ctx.restore();
     };
 
@@ -391,23 +482,23 @@ export const TitleBackdropCanvas: React.FC = () => {
 
       const { ox, oy, drawW, drawH, isPortrait } = computeArtFrame(elapsed, p.x, p.y);
 
-      // 1. Subtle animated golden sunbeams drifting from upper-left sky
+      // 1. Animated golden sunbeams drifting from upper-left sky
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
-      for (let i = 0; i < 3; i++) {
-        const sway = Math.sin(elapsed * 0.25 + i * 1.5) * 32;
-        const rx = ox + drawW * (0.14 + i * 0.18) + sway;
-        const rw = drawW * 0.07;
-        const rayGrad = ctx.createLinearGradient(rx, oy, rx + 70, oy + drawH * 0.8);
-        rayGrad.addColorStop(0, 'rgba(255, 250, 220, 0.16)');
-        rayGrad.addColorStop(0.55, 'rgba(186, 248, 255, 0.07)');
+      for (let i = 0; i < 4; i++) {
+        const sway = Math.sin(elapsed * 0.28 + i * 1.4) * 34;
+        const rx = ox + drawW * (0.1 + i * 0.17) + sway;
+        const rw = drawW * 0.075;
+        const rayGrad = ctx.createLinearGradient(rx, oy, rx + 70, oy + drawH * 0.85);
+        rayGrad.addColorStop(0, 'rgba(255, 250, 220, 0.18)');
+        rayGrad.addColorStop(0.55, 'rgba(186, 248, 255, 0.08)');
         rayGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
         ctx.fillStyle = rayGrad;
         ctx.beginPath();
         ctx.moveTo(rx - rw * 0.3, oy);
         ctx.lineTo(rx + rw * 0.7, oy);
-        ctx.lineTo(rx + rw * 2.2 + 60, oy + drawH * 0.82);
-        ctx.lineTo(rx - rw * 0.1 + 40, oy + drawH * 0.82);
+        ctx.lineTo(rx + rw * 2.2 + 60, oy + drawH * 0.85);
+        ctx.lineTo(rx - rw * 0.1 + 40, oy + drawH * 0.85);
         ctx.closePath();
         ctx.fill();
       }
@@ -423,7 +514,7 @@ export const TitleBackdropCanvas: React.FC = () => {
         const flap = Math.sin(elapsed * 5 + b.phase) * 5.5 * b.scale;
         ctx.save();
         ctx.translate(b.x, by);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
         ctx.lineWidth = Math.max(1.1, 1.7 * b.scale);
         ctx.lineCap = 'round';
         ctx.beginPath();
@@ -434,24 +525,57 @@ export const TitleBackdropCanvas: React.FC = () => {
         ctx.restore();
       }
 
-      // 3. Embedded animated waterfalls flowing EXACTLY inside the 3 painted streams
+      // 3. Surging animated waterfall sheets + bright foam ribbons flowing inside the 3 exact painted streams
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
+      // Soft glowing animated translucent water-column body pulsing down each waterfall
+      for (let lane = 0; lane < 3; lane++) {
+        const path = WATERFALL_PATHS[lane];
+        const colW = path.halfW * drawW * (1.85 + Math.sin(elapsed * 6 + lane) * 0.14);
+        const colGrad = ctx.createLinearGradient(
+          ox + path.x0 * drawW,
+          oy + path.y0 * drawH,
+          ox + path.x1 * drawW,
+          oy + path.y1 * drawH
+        );
+        colGrad.addColorStop(0, 'rgba(224, 254, 255, 0.22)');
+        colGrad.addColorStop(0.5, 'rgba(125, 232, 250, 0.12)');
+        colGrad.addColorStop(1, 'rgba(240, 254, 255, 0.34)');
+        ctx.strokeStyle = colGrad;
+        ctx.lineWidth = colW;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(ox + path.x0 * drawW, oy + path.y0 * drawH);
+        ctx.lineTo(ox + path.x1 * drawW, oy + path.y1 * drawH);
+        ctx.stroke();
+      }
+
       for (const r of ribbons) {
         const path = WATERFALL_PATHS[r.lane];
         if (!reducedMotion) {
           r.t += r.speed * dt;
           if (r.t > 1) {
             r.t -= 1;
-            if (r.lane < 2 && Math.random() < 0.34 && mist.length < 48) {
+            if (r.lane < 2 && Math.random() < 0.42 && mist.length < 62) {
               mist.push({
-                u: path.x1 + (Math.random() - 0.5) * path.halfW * 2.2,
+                u: path.x1 + (Math.random() - 0.5) * path.halfW * 2.5,
                 v: path.y1,
-                vu: (Math.random() - 0.5) * 0.015,
-                vv: -0.014 - Math.random() * 0.018,
-                r: (0.01 + Math.random() * 0.016) * drawW,
-                life: 0.9 + Math.random() * 0.8,
-                maxLife: 1.7,
+                vu: (Math.random() - 0.5) * 0.018,
+                vv: -0.016 - Math.random() * 0.02,
+                r: (0.011 + Math.random() * 0.018) * drawW,
+                life: 0.85 + Math.random() * 0.8,
+                maxLife: 1.65,
+              });
+            }
+            if (r.lane === 1 && Math.random() < 0.28 && splashes.length < 85) {
+              splashes.push({
+                u: path.x1 + (Math.random() - 0.5) * path.halfW * 2.0,
+                v: path.y1,
+                vu: (Math.random() - 0.5) * 0.09,
+                vv: -0.1 - Math.random() * 0.1,
+                life: 0.42 + Math.random() * 0.22,
+                maxLife: 0.64,
+                size: 1.3 + Math.random() * 2.2,
               });
             }
           }
@@ -470,7 +594,7 @@ export const TitleBackdropCanvas: React.FC = () => {
 
         const sg = ctx.createLinearGradient(x0, y0, x1, y1);
         sg.addColorStop(0, 'rgba(224, 252, 255, 0)');
-        sg.addColorStop(0.5, `rgba(224, 254, 255, ${r.alpha})`);
+        sg.addColorStop(0.5, `rgba(240, 255, 255, ${r.alpha})`);
         sg.addColorStop(1, 'rgba(125, 232, 250, 0)');
         ctx.strokeStyle = sg;
         ctx.lineWidth = r.width;
@@ -482,22 +606,38 @@ export const TitleBackdropCanvas: React.FC = () => {
       }
       ctx.restore();
 
+      // Continuous concentric impact ripples radiating out of the main waterfall basin
+      if (!reducedMotion) {
+        basinRippleTimer += dt;
+        if (basinRippleTimer > 0.45) {
+          basinRippleTimer = 0;
+          const mainFall = WATERFALL_PATHS[1];
+          ripples.push({
+            u: mainFall.x1 + (Math.random() - 0.5) * 0.025,
+            v: mainFall.y1 + 0.02,
+            ru: 0.012,
+            life: 1.05,
+            maxLife: 1.05,
+          });
+        }
+      }
+
       // Embedded splash mist plumes right at the painted pool basins
       for (let i = mist.length - 1; i >= 0; i--) {
         const m = mist[i];
         m.life -= dt;
         m.u += m.vu * dt;
         m.v += m.vv * dt;
-        m.r += dt * 10;
+        m.r += dt * 11;
         if (m.life <= 0) {
           mist.splice(i, 1);
           continue;
         }
-        const a = Math.sin((m.life / m.maxLife) * Math.PI) * 0.28;
+        const a = Math.sin((m.life / m.maxLife) * Math.PI) * 0.34;
         const mx = ox + m.u * drawW;
         const my = oy + m.v * drawH;
         const mg = ctx.createRadialGradient(mx, my, 0, mx, my, m.r);
-        mg.addColorStop(0, `rgba(240, 253, 255, ${a})`);
+        mg.addColorStop(0, `rgba(244, 254, 255, ${a})`);
         mg.addColorStop(1, 'rgba(240, 253, 255, 0)');
         ctx.fillStyle = mg;
         ctx.beginPath();
@@ -505,16 +645,81 @@ export const TitleBackdropCanvas: React.FC = () => {
         ctx.fill();
       }
 
-      // 4. UPPER pool animated shimmering ripples (exact painted upper pool basin)
+      // 3b. REALISTIC 3D FISH POURING & TUMBLING DOWN THE FALLING WATER!
+      for (const cf of cascadeFish) {
+        const path = WATERFALL_PATHS[cf.lane];
+        if (!reducedMotion) {
+          cf.t += cf.speed * dt;
+          cf.dropletTimer -= dt;
+          if (cf.t >= 1) {
+            // Splashdown into pool basin!
+            const sx = path.x1 + cf.lateral * path.halfW * 0.7;
+            const sy = path.y1;
+            ripples.push({ u: sx, v: sy + 0.012, ru: 0.01, life: 0.9, maxLife: 0.9 });
+            for (let k = 0; k < 8; k++) {
+              splashes.push({
+                u: sx,
+                v: sy,
+                vu: (Math.random() - 0.5) * 0.11,
+                vv: -0.11 - Math.random() * 0.11,
+                life: 0.48 + Math.random() * 0.2,
+                maxLife: 0.68,
+                size: 1.5 + Math.random() * 2.4,
+              });
+            }
+            cf.t = -Math.random() * 0.12;
+            cf.lateral = (Math.random() - 0.5) * 1.45;
+            cf.species = SPECIES_LIST[Math.floor(Math.random() * SPECIES_LIST.length)];
+          }
+        }
+        if (cf.t < 0) continue;
+
+        const tt = cf.t;
+        const arcShift = Math.sin(tt * Math.PI) * cf.arcOut; // natural outward tumble parabola
+        const wobble = Math.sin(elapsed * cf.wobbleFreq + cf.phase) * cf.wobbleAmp;
+        const u = path.x0 + (path.x1 - path.x0) * tt + cf.lateral * path.halfW * 0.68 - arcShift + wobble;
+        const v = path.y0 + (path.y1 - path.y0) * (tt * tt * 0.48 + tt * 0.52); // gravity acceleration!
+
+        if (!reducedMotion && cf.dropletTimer <= 0 && splashes.length < 95) {
+          cf.dropletTimer = 0.07 + Math.random() * 0.06;
+          splashes.push({
+            u,
+            v,
+            vu: (Math.random() - 0.5) * 0.03,
+            vv: -0.02 + Math.random() * 0.02,
+            life: 0.28,
+            maxLife: 0.28,
+            size: 1.2 + Math.random() * 1.4,
+          });
+        }
+
+        const fx = ox + u * drawW;
+        const fy = oy + v * drawH;
+        const fs = cf.size * drawW;
+        const alpha = Math.min(1, tt * 5.2) * (tt > 0.88 ? Math.max(0.2, (1 - tt) * 8) : 0.96);
+        const pitch = Math.PI * 0.46 + Math.sin(elapsed * 8 + cf.phase) * 0.22 + cf.spin;
+        const wag = Math.sin(elapsed * 22 + cf.phase) * fs * 0.48;
+        drawGlossyFish(fx, fy, fs, cf.species, pitch, cf.lateral >= 0 ? -1 : 1, wag, alpha, elapsed, cf.phase);
+      }
+
+      // 4. UPPER pool animated shimmering ripples
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
-      for (let i = 0; i < 8; i++) {
-        const u = 0.72 + ((i * 0.024 + elapsed * 0.015) % 0.16);
-        const v = 0.28 + (i % 3) * 0.022;
-        const pulse = (Math.sin(elapsed * 3.4 + i * 1.4) + 1) * 0.5;
-        ctx.fillStyle = `rgba(224, 252, 255, ${0.14 + pulse * 0.28})`;
+      for (let i = 0; i < 10; i++) {
+        const u = 0.72 + ((i * 0.02 + elapsed * 0.018) % 0.16);
+        const v = 0.275 + (i % 3) * 0.022;
+        const pulse = (Math.sin(elapsed * 3.8 + i * 1.4) + 1) * 0.5;
+        ctx.fillStyle = `rgba(224, 252, 255, ${0.16 + pulse * 0.3})`;
         ctx.beginPath();
-        ctx.ellipse(ox + u * drawW, oy + v * drawH, (8 + pulse * 10) * (drawW / 1000), 1.8, 0, 0, Math.PI * 2);
+        ctx.ellipse(
+          ox + u * drawW,
+          oy + v * drawH,
+          (9 + pulse * 11) * (drawW / 1000),
+          2.0,
+          0,
+          0,
+          Math.PI * 2
+        );
         ctx.fill();
       }
       ctx.restore();
@@ -544,33 +749,57 @@ export const TitleBackdropCanvas: React.FC = () => {
             }
           }
         } else {
-          f.v = f.leapBaseV + Math.sin(elapsed * 1.9 + f.phase) * 0.011;
-          // Bounce gently inside open left-center lagoon water (keeps clear of pier & cliff!)
-          if (f.u < 0.16) {
-            f.u = 0.16;
+          f.v = f.leapBaseV + Math.sin(elapsed * 2.0 + f.phase) * 0.012;
+          if (f.u < 0.15) {
+            f.u = 0.15;
             f.vu = Math.abs(f.vu);
-          } else if (f.u > 0.47) {
-            f.u = 0.47;
+          } else if (f.u > 0.52) {
+            f.u = 0.52;
             f.vu = -Math.abs(f.vu);
           }
-          // Subtle occasional leap in open lagoon center
-          if (f.depth > 0.7 && f.u > 0.22 && f.u < 0.42 && Math.random() < 0.0022) {
+          if (f.depth > 0.65 && f.u > 0.2 && f.u < 0.45 && Math.random() < 0.003) {
             f.leaping = true;
-            f.vv = -0.34;
+            f.vv = -0.35;
             ripples.push({ u: f.u, v: f.leapBaseV, ru: 0.006, life: 0.75, maxLife: 0.75 });
           }
         }
       }
 
-      // 5. EMBEDDED OPEN LAGOON WATER: fish, ripples, & sparkles clipped strictly INSIDE the painted water!
+      // 5. EMBEDDED OPEN LAGOON WATER: animated 3D wave swells, caustics, fish & ripples strictly inside water!
       ctx.save();
       traceLagoonClip(ox, oy, drawW, drawH);
       ctx.clip();
 
+      // Animated moving caustic light mesh behind and across the lagoon water
+      drawWaterSwells(
+        ox + 0.08 * drawW,
+        oy + 0.66 * drawH,
+        drawW * 0.66,
+        drawH * 0.34,
+        elapsed,
+        9,
+        1.15
+      );
+
       // Sort back-to-front so deep faint fish swim behind nearer fish
       const sorted = [...fishSchool].sort((a, b) => a.depth - b.depth);
       for (const f of sorted) {
-        if (!f.leaping) drawSubmergedFish(f, elapsed, ox, oy, drawW, drawH);
+        if (!f.leaping) {
+          const wag = Math.sin(elapsed * (f.depth < 0.4 ? 9 : 13) + f.phase) * f.size * drawW * 0.36;
+          drawGlossyFish(
+            ox + f.u * drawW,
+            oy + f.v * drawH,
+            f.size * drawW,
+            f.species,
+            Math.sin(elapsed * 2 + f.phase) * 0.08,
+            f.vu >= 0 ? 1 : -1,
+            wag,
+            0.34 + f.depth * 0.48,
+            elapsed,
+            f.phase,
+            f.depth
+          );
+        }
       }
 
       // Translucent shimmering water-surface film flowing across all submerged fish!
@@ -578,16 +807,16 @@ export const TitleBackdropCanvas: React.FC = () => {
       for (const sp of sparkles) {
         if (!reducedMotion) {
           sp.u += sp.vu * dt;
-          if (sp.u > 0.65) sp.u = 0.12;
+          if (sp.u > 0.68) sp.u = 0.1;
         }
         const pulse = (Math.sin(elapsed * sp.speed + sp.phase) + 1) * 0.5;
-        ctx.fillStyle = `rgba(215, 253, 255, ${0.12 + pulse * 0.34})`;
+        ctx.fillStyle = `rgba(220, 254, 255, ${0.14 + pulse * 0.36})`;
         ctx.beginPath();
         ctx.ellipse(
           ox + sp.u * drawW,
           oy + sp.v * drawH,
           sp.w * drawW * (0.65 + pulse * 0.55),
-          1.4 + pulse * 1.4,
+          1.4 + pulse * 1.5,
           0,
           0,
           Math.PI * 2
@@ -595,47 +824,124 @@ export const TitleBackdropCanvas: React.FC = () => {
         ctx.fill();
       }
 
-      // Ripple rings on water surface where waterfall splashes & fish breach
+      // Ripple rings on water surface where waterfall crashes & fish breach
       ctx.globalCompositeOperation = 'source-over';
       for (let i = ripples.length - 1; i >= 0; i--) {
         const r = ripples[i];
         r.life -= dt;
-        r.ru += dt * 0.045;
+        r.ru += dt * 0.05;
         if (r.life <= 0) {
           ripples.splice(i, 1);
           continue;
         }
-        const a = (r.life / r.maxLife) * 0.65;
-        ctx.strokeStyle = `rgba(230, 253, 255, ${a})`;
-        ctx.lineWidth = 1.6;
+        const a = (r.life / r.maxLife) * 0.72;
+        ctx.strokeStyle = `rgba(235, 254, 255, ${a})`;
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.ellipse(ox + r.u * drawW, oy + r.v * drawH, r.ru * drawW, r.ru * drawW * 0.24, 0, 0, Math.PI * 2);
+        ctx.ellipse(
+          ox + r.u * drawW,
+          oy + r.v * drawH,
+          r.ru * drawW,
+          r.ru * drawW * 0.25,
+          0,
+          0,
+          Math.PI * 2
+        );
         ctx.stroke();
       }
       ctx.restore();
 
-      // 6. Portrait-only extended deep ocean below painting with subtle flowing currents
+      // 6. Portrait-only living extended deep ocean window below painting (3D waves, underwater light shafts, rising bubbles!)
       if (isPortrait) {
-        const extTop = oy + drawH - 8;
+        const extTop = oy + drawH - 18;
         if (extTop < height) {
+          const extH = height - extTop;
+
+          // Plunging translucent underwater sun shafts
           ctx.save();
           ctx.globalCompositeOperation = 'screen';
-          for (let i = 0; i < 18; i++) {
-            const ry = extTop + 14 + (i / 18) * (height - extTop);
-            const rx = ((i * 89 + elapsed * (18 + (i % 4) * 10)) % (width + 120)) - 60;
-            const pulse = (Math.sin(elapsed * 2.8 + i) + 1) * 0.5;
-            ctx.fillStyle = `rgba(186, 248, 255, ${0.08 + pulse * 0.16})`;
+          for (let i = 0; i < 4; i++) {
+            const sx = width * (0.14 + i * 0.24) + Math.sin(elapsed * 0.45 + i * 1.8) * 28;
+            const sg = ctx.createLinearGradient(sx, extTop, sx + 28, height);
+            sg.addColorStop(0, 'rgba(125, 240, 255, 0.2)');
+            sg.addColorStop(0.55, 'rgba(34, 211, 238, 0.08)');
+            sg.addColorStop(1, 'rgba(6, 78, 99, 0)');
+            ctx.fillStyle = sg;
             ctx.beginPath();
-            ctx.ellipse(rx, ry, 24 + pulse * 26, 2, 0, 0, Math.PI * 2);
+            ctx.moveTo(sx - 18, extTop);
+            ctx.lineTo(sx + 26, extTop);
+            ctx.lineTo(sx + 68, height);
+            ctx.lineTo(sx - 22, height);
+            ctx.closePath();
             ctx.fill();
           }
           ctx.restore();
+
+          // Rolling layered 3D ocean swell bands
+          for (let layer = 0; layer < 3; layer++) {
+            const yBase = extTop + 12 + layer * (extH * 0.26);
+            const speed = (layer % 2 === 0 ? 1 : -1) * (28 + layer * 14);
+            const amp = 6 + layer * 3.5;
+            ctx.fillStyle =
+              layer === 0
+                ? 'rgba(14, 165, 194, 0.22)'
+                : layer === 1
+                  ? 'rgba(8, 114, 146, 0.26)'
+                  : 'rgba(4, 62, 86, 0.34)';
+            ctx.beginPath();
+            ctx.moveTo(-10, height + 4);
+            for (let x = -10; x <= width + 20; x += 18) {
+              const wy =
+                yBase +
+                Math.sin((x + elapsed * speed) * 0.02 + layer * 1.5) * amp +
+                Math.cos((x - elapsed * speed * 0.55) * 0.042 + layer) * (amp * 0.45);
+              ctx.lineTo(x, wy);
+            }
+            ctx.lineTo(width + 20, height + 4);
+            ctx.closePath();
+            ctx.fill();
+          }
+
+          drawWaterSwells(0, extTop + 4, width, extH, elapsed, 8, 1.0);
+
+          // Rising iridescent underwater pearl bubbles
+          for (let i = 0; i < 20; i++) {
+            const bx = ((i * 53 + Math.sin(elapsed * 1.4 + i) * 14) % width + width) % width;
+            const by =
+              extTop + (((i * 39 - elapsed * (22 + (i % 4) * 10)) % extH) + extH) % extH;
+            const br = 1.6 + (i % 3) * 1.4;
+            ctx.strokeStyle = 'rgba(207, 250, 254, 0.48)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(bx, by, br, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+            ctx.beginPath();
+            ctx.arc(bx - br * 0.3, by - br * 0.3, br * 0.28, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
       }
 
-      // 7. Rare leaping fish breaking gracefully above the lagoon surface + splash crown
+      // 7. Rare leaping fish breaking gracefully above the lagoon surface + splash crown droplets
       for (const f of fishSchool) {
-        if (f.leaping) drawSubmergedFish(f, elapsed, ox, oy, drawW, drawH);
+        if (f.leaping) {
+          const facing = f.vu >= 0 ? 1 : -1;
+          const pitch = Math.max(-0.75, Math.min(0.75, f.vv * 2.2 * facing));
+          const wag = Math.sin(elapsed * 18 + f.phase) * f.size * drawW * 0.42;
+          drawGlossyFish(
+            ox + f.u * drawW,
+            oy + f.v * drawH,
+            f.size * drawW,
+            f.species,
+            pitch,
+            facing,
+            wag,
+            0.96,
+            elapsed,
+            f.phase
+          );
+        }
       }
       for (let i = splashes.length - 1; i >= 0; i--) {
         const s = splashes[i];
@@ -647,19 +953,19 @@ export const TitleBackdropCanvas: React.FC = () => {
           splashes.splice(i, 1);
           continue;
         }
-        ctx.fillStyle = `rgba(235, 253, 255, ${(s.life / s.maxLife) * 0.9})`;
+        ctx.fillStyle = `rgba(235, 253, 255, ${(s.life / s.maxLife) * 0.92})`;
         ctx.beginPath();
         ctx.arc(ox + s.u * drawW, oy + s.v * drawH, s.size, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Subtle soft edge fade strictly beneath top bar & bottom dock so artwork shines at full vibrancy
-      const botFade = ctx.createLinearGradient(0, height * 0.68, 0, height);
+      // Subtle soft edge fade strictly beneath bottom edge for crisp button readability
+      const botFade = ctx.createLinearGradient(0, height * 0.72, 0, height);
       botFade.addColorStop(0, 'rgba(3, 22, 28, 0)');
-      botFade.addColorStop(0.55, 'rgba(3, 22, 28, 0.28)');
-      botFade.addColorStop(1, 'rgba(3, 18, 24, 0.72)');
+      botFade.addColorStop(0.55, 'rgba(3, 22, 28, 0.24)');
+      botFade.addColorStop(1, 'rgba(3, 18, 24, 0.62)');
       ctx.fillStyle = botFade;
-      ctx.fillRect(0, height * 0.68, width, height * 0.32);
+      ctx.fillRect(0, height * 0.72, width, height * 0.28);
 
       raf = requestAnimationFrame(frame);
     };
