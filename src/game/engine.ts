@@ -959,24 +959,30 @@ export class DownstreamEngine {
     this.updateClouds(dt);
     this.updateSwitches(dt);
 
-    // 5. Build spatial hash for water drops
+    // 5. Build spatial hash for water drops & step fluid simulation
     this.rebuildWaterHash();
-
-    // 6. Update water fluid simulation
     this.updateWater(dt);
 
-    // 7. Update rolling boulders
+    // 5b. Rebuild spatial hash immediately AFTER updateWater removes drops that hit the ocean
+    // so updateFish never reads stale shifted indices or freezes!
+    this.rebuildWaterHash();
+
+    // 6. Update rolling boulders
     this.updateBoulders(dt);
 
-    // 8. Update fish school
+    // 7. Update fish school
     this.updateFish(dt);
 
-    // 9. Update hazards (sharks, piranhas, seagulls, bugs)
+    // 8. Update hazards (sharks, piranhas, seagulls, bugs)
     this.updateHazards(dt);
 
-    // 10. Update coins & particles
+    // 9. Update coins & particles
     this.updateCoins(dt);
     this.updateParticles(dt);
+
+    // 10. Dynamic soundtrack intensity swells with active school action
+    const activeCount = this.fish.reduce((n, f) => (f.alive && !f.saved ? n + 1 : n), 0);
+    sound.setIntensity(1 + Math.min(0.35, activeCount / 40));
 
     // 11. Rebuild terrain bitmap only when dirty
     if (this.terrainDirty) {
@@ -1237,8 +1243,9 @@ export class DownstreamEngine {
           let checked = 0;
           while (j !== -1 && checked < 6) {
             checked++;
-            if (j !== i) {
+            if (j !== i && j >= 0 && j < this.drops.length) {
               const o = this.drops[j];
+              if (!o) break;
               const dx = d.x - o.x;
               const dy = d.y - o.y;
               const distSq = dx * dx + dy * dy;
@@ -1249,7 +1256,9 @@ export class DownstreamEngine {
                 d.vy += (dy / dist) * push * 0.55;
               }
             }
-            j = this.hashNext[j];
+            const nextJ = this.hashNext[j];
+            if (nextJ === j) break;
+            j = nextJ;
           }
         }
       }
@@ -1346,17 +1355,17 @@ export class DownstreamEngine {
         }
       }
 
-      // Remove water that hits the bottom ocean
+      // Remove water that hits the bottom ocean (never counts toward savedFish!)
       if (d.y > wl + 8 || d.age > 32) {
-        if (d.y > wl + 8 && Math.random() < 0.08) {
+        if (d.y > wl + 8 && Math.random() < 0.06 && this.particles.length < 180) {
           this.particles.push({
             x: d.x,
             y: wl,
-            vx: (Math.random() - 0.5) * 40,
-            vy: -30 - Math.random() * 45,
-            life: 0.3,
-            maxLife: 0.3,
-            size: 3.5,
+            vx: (Math.random() - 0.5) * 42,
+            vy: -28 - Math.random() * 44,
+            life: 0.28,
+            maxLife: 0.28,
+            size: 3.2,
             color: '#bae6fd',
             kind: 'splash',
           });
@@ -1426,14 +1435,20 @@ export class DownstreamEngine {
           const nx = hx + ox;
           if (nx < 0 || nx >= HASH_W) continue;
           let j = this.hashHeads[ny * HASH_W + nx];
-          while (j !== -1) {
+          let checked = 0;
+          while (j !== -1 && checked < 14) {
+            checked++;
+            if (j < 0 || j >= this.drops.length) break;
             const d = this.drops[j];
+            if (!d) break;
             if (Math.hypot(d.x - f.x, d.y - f.y) < 26) {
               nearWater++;
               wvx += d.vx;
               wvy += d.vy;
             }
-            j = this.hashNext[j];
+            const nextJ = this.hashNext[j];
+            if (nextJ === j) break;
+            j = nextJ;
           }
         }
       }
@@ -2195,13 +2210,78 @@ export class DownstreamEngine {
   private renderAtmosphere(ctx: CanvasRenderingContext2D) {
     const t = this.elapsed;
     const biome = this.level.biome;
+    const wl = this.level.waterLineY;
+
+    // 1. Glowing celestial sun / moon halo for cinematic atmospheric lighting
+    ctx.save();
+    const sunX = biome === 'canyon' ? 760 : biome === 'arctic' ? 220 : 210;
+    const sunY = biome === 'canyon' ? 112 : biome === 'arctic' ? 92 : 84;
+    const sunGlow = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, 190);
+    if (biome === 'tropical') {
+      sunGlow.addColorStop(0, 'rgba(255, 252, 224, 0.72)');
+      sunGlow.addColorStop(0.22, 'rgba(254, 240, 138, 0.32)');
+      sunGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    } else if (biome === 'canyon') {
+      sunGlow.addColorStop(0, 'rgba(255, 237, 213, 0.72)');
+      sunGlow.addColorStop(0.28, 'rgba(251, 146, 60, 0.34)');
+      sunGlow.addColorStop(1, 'rgba(234, 88, 12, 0)');
+    } else {
+      sunGlow.addColorStop(0, 'rgba(224, 242, 254, 0.72)');
+      sunGlow.addColorStop(0.28, 'rgba(103, 232, 249, 0.28)');
+      sunGlow.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    }
+    ctx.fillStyle = sunGlow;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 190, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Layered parallax mountain / mesa / glacier horizon silhouettes
+    ctx.save();
+    const ridgeFill =
+      biome === 'tropical'
+        ? 'rgba(12, 74, 96, 0.36)'
+        : biome === 'canyon'
+          ? 'rgba(72, 36, 26, 0.4)'
+          : 'rgba(15, 42, 74, 0.46)';
+    const ridgeShift = Math.sin(t * 0.14) * 14;
+    ctx.fillStyle = ridgeFill;
+    ctx.beginPath();
+    ctx.moveTo(-20, wl);
+    for (let x = -20; x <= WORLD_W + 40; x += 64) {
+      const h =
+        biome === 'canyon'
+          ? 70 + (Math.sin(x * 0.008 + 1.2) > 0.1 ? 62 : 22)
+          : biome === 'arctic'
+            ? 85 + Math.abs(Math.sin(x * 0.009 + 0.5)) * 78
+            : 58 + Math.sin(x * 0.007 + 0.4) * 42 + Math.cos(x * 0.014) * 18;
+      ctx.lineTo(x + ridgeShift, wl - h);
+    }
+    ctx.lineTo(WORLD_W + 40, wl);
+    ctx.closePath();
+    ctx.fill();
+
+    // Soft rolling atmospheric mist hugging the horizon
+    const mistGrad = ctx.createLinearGradient(0, wl - 52, 0, wl + 8);
+    mistGrad.addColorStop(0, 'rgba(224, 252, 255, 0)');
+    mistGrad.addColorStop(
+      1,
+      biome === 'canyon'
+        ? 'rgba(254, 215, 170, 0.22)'
+        : biome === 'arctic'
+          ? 'rgba(186, 230, 253, 0.24)'
+          : 'rgba(207, 250, 254, 0.26)'
+    );
+    ctx.fillStyle = mistGrad;
+    ctx.fillRect(0, wl - 52, WORLD_W, 60);
+    ctx.restore();
 
     if (biome === 'tropical' || biome === 'canyon') {
       // Volumetric sweeping god-rays
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
       const rayColor =
-        biome === 'tropical' ? 'rgba(255, 248, 214, 0.16)' : 'rgba(254, 215, 140, 0.18)';
+        biome === 'tropical' ? 'rgba(255, 248, 214, 0.18)' : 'rgba(254, 215, 140, 0.2)';
       for (let i = 0; i < 4; i++) {
         const sway = Math.sin(t * 0.32 + i * 1.45) * 48;
         const rx = 140 + i * 230 + sway;
@@ -2364,23 +2444,23 @@ export class DownstreamEngine {
     const pal = BIOME_PALETTE[this.level.biome];
     if (this.drops.length === 0) return;
 
-    // Pass 1: deep volumetric sapphire underside halo
-    ctx.fillStyle = 'rgba(3, 105, 161, 0.38)';
+    // Pass 1: deep volumetric ocean-depth shadow skirt grounding the liquid volume
+    ctx.fillStyle = 'rgba(2, 62, 92, 0.44)';
     ctx.beginPath();
     for (let i = 0; i < this.drops.length; i++) {
       const d = this.drops[i];
-      ctx.moveTo(d.x + 12.2, d.y + 2);
-      ctx.arc(d.x, d.y + 2, 12.2, 0, Math.PI * 2);
+      ctx.moveTo(d.x + 13.4, d.y + 3);
+      ctx.arc(d.x, d.y + 3, 13.4, 0, Math.PI * 2);
     }
     ctx.fill();
 
-    // Pass 2: soft outer luminous envelope
+    // Pass 2: soft outer luminous metaball envelope (fuses droplets into smooth streams)
     ctx.fillStyle = pal.waterEdge;
     ctx.beginPath();
     for (let i = 0; i < this.drops.length; i++) {
       const d = this.drops[i];
-      ctx.moveTo(d.x + 11, d.y);
-      ctx.arc(d.x, d.y, 11, 0, Math.PI * 2);
+      ctx.moveTo(d.x + 12, d.y);
+      ctx.arc(d.x, d.y, 12, 0, Math.PI * 2);
     }
     ctx.fill();
 
@@ -2389,35 +2469,50 @@ export class DownstreamEngine {
     ctx.beginPath();
     for (let i = 0; i < this.drops.length; i++) {
       const d = this.drops[i];
-      ctx.moveTo(d.x + 6.8, d.y);
-      ctx.arc(d.x, d.y, 6.8, 0, Math.PI * 2);
+      ctx.moveTo(d.x + 7.6, d.y);
+      ctx.arc(d.x, d.y, 7.6, 0, Math.PI * 2);
     }
     ctx.fill();
 
-    // Pass 4: motion-stretched waterfall streaks on fast-moving drops
-    ctx.strokeStyle = 'rgba(224, 252, 255, 0.5)';
-    ctx.lineWidth = 2.6;
+    // Pass 4: upper sunlit aquamarine surface sheen
+    ctx.fillStyle = 'rgba(165, 243, 252, 0.42)';
+    ctx.beginPath();
+    for (let i = 0; i < this.drops.length; i += 2) {
+      const d = this.drops[i];
+      ctx.moveTo(d.x + 5, d.y - 1.6);
+      ctx.arc(d.x - 0.6, d.y - 1.6, 4.6, 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    // Pass 5: additive velocity-stretched whitewater foam ribbons on cascades
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.strokeStyle = 'rgba(224, 252, 255, 0.58)';
+    ctx.lineWidth = 2.8;
     ctx.lineCap = 'round';
     ctx.beginPath();
     for (let i = 0; i < this.drops.length; i += 2) {
       const d = this.drops[i];
       const spd = Math.hypot(d.vx, d.vy);
-      if (spd > 130) {
+      if (spd > 120) {
         ctx.moveTo(d.x, d.y);
-        ctx.lineTo(d.x - d.vx * 0.042, d.y - d.vy * 0.042);
+        ctx.lineTo(d.x - d.vx * 0.045, d.y - d.vy * 0.045);
       }
     }
     ctx.stroke();
 
-    // Pass 5: crisp liquid glass specular sparkles
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+    // Pass 6: crisp liquid-glass specular sparkle glints
+    const t = this.elapsed;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
     ctx.beginPath();
     for (let i = 0; i < this.drops.length; i += 3) {
       const d = this.drops[i];
-      ctx.moveTo(d.x + 2, d.y - 2);
-      ctx.arc(d.x - 1.5, d.y - 2.2, 2.3, 0, Math.PI * 2);
+      const shimmer = 1.6 + Math.sin(t * 7 + i) * 0.9;
+      ctx.moveTo(d.x + shimmer, d.y - 2.3);
+      ctx.arc(d.x - 1.4, d.y - 2.3, shimmer, 0, Math.PI * 2);
     }
     ctx.fill();
+    ctx.restore();
   }
 
   private renderSwitches(ctx: CanvasRenderingContext2D) {

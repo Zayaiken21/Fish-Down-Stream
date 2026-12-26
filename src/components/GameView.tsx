@@ -321,9 +321,9 @@ export const GameView: React.FC<GameViewProps> = ({
             </button>
             <button
               onClick={onToggleMute}
-              title="Toggle Sound (M)"
-              aria-label="Mute"
-              className="hidden sm:flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg hover:bg-white/10 transition cursor-pointer"
+              title="Toggle Music & Sound (M)"
+              aria-label="Toggle Sound"
+              className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg hover:bg-white/10 transition cursor-pointer"
             >
               {muted ? <VolumeX className="w-3.5 h-3.5 text-slate-400" /> : <Volume2 className="w-3.5 h-3.5" />}
             </button>

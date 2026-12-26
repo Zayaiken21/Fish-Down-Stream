@@ -31,89 +31,81 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
   };
 
   return (
-    <div className="h-dvh overflow-y-auto bg-[#052930] text-white flex flex-col">
-      <header className="pt-safe px-3 sm:px-5 h-12 sm:h-14 flex items-center justify-between border-b border-white/10 shrink-0 sticky top-0 z-10 bg-[#052930]/95 backdrop-blur-md">
-        <button
-          onClick={onBack}
-          className="inline-flex items-center gap-1.5 min-h-[38px] px-2 -ml-1.5 text-cyan-100 hover:text-white text-sm font-medium cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
-          Back
-        </button>
-        <div className="font-display font-bold text-base sm:text-lg">Host Lobby</div>
-        <div className="w-12" />
+    <div className="fixed inset-0 h-dvh w-full overflow-hidden bg-[#052930] text-white flex flex-col select-none">
+      <header className="pt-safe pl-safe pr-safe shrink-0 z-10 bg-[#041f27]/95 border-b border-cyan-300/15 backdrop-blur-md">
+        <div className="max-w-4xl mx-auto px-3 sm:px-5 h-10 sm:h-11 flex items-center justify-between">
+          <button
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 min-h-[34px] px-1.5 -ml-1 text-cyan-100 hover:text-white text-xs sm:text-sm font-semibold cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back
+          </button>
+          <div className="font-display font-bold text-sm sm:text-base">Host Lobby</div>
+          <div className="w-12" />
+        </div>
       </header>
 
-      <main className="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-5 py-4 sm:py-8 pb-safe">
-        <div className="max-w-2xl">
-          <h1 className="font-display text-xl sm:text-3xl font-extrabold tracking-tight">
-            Single-Host Co-op &amp; Race
-          </h1>
-          <p className="mt-1 text-xs sm:text-sm text-cyan-100/75 leading-relaxed">
-            Every tool action already routes through a single host command pipeline so you can
-            connect online play later without changing gameplay or GitHub Pages hosting.
-          </p>
-        </div>
-
-        <div className="mt-4 sm:mt-6 grid gap-3.5 sm:gap-5 md:grid-cols-2">
+      <main className="flex-1 min-h-0 max-w-4xl w-full mx-auto px-2.5 sm:px-5 py-2 sm:py-4 pb-safe pl-safe pr-safe flex flex-col justify-center overflow-hidden">
+        <div className="mp-grid">
           {/* Host Setup */}
-          <section className="rounded-2xl bg-[#083842] border border-cyan-300/20 p-4 sm:p-5 flex flex-col gap-3.5">
+          <section className="rounded-2xl bg-[#083842] border border-cyan-300/20 p-3 sm:p-4 flex flex-col gap-2 sm:gap-3">
             <div className="flex items-center justify-between">
-              <h2 className="font-display text-xl font-bold flex items-center gap-2">
-                <Radio className="w-5 h-5 text-cyan-300" />
+              <h2 className="font-display text-sm sm:text-lg font-bold flex items-center gap-1.5">
+                <Radio className="w-4 h-4 text-cyan-300" />
                 Host a Game
               </h2>
-              <span className="text-xs text-cyan-200/75 font-medium">Up to 4 players</span>
+              <span className="text-[10px] sm:text-xs text-cyan-200/75 font-medium">Up to 4</span>
             </div>
 
-            <div className="rounded-xl bg-[#04232a] p-4 flex items-center justify-between gap-3">
+            <div className="rounded-xl bg-[#04232a] px-3 py-2 flex items-center justify-between gap-2">
               <div>
-                <div className="text-xs text-cyan-200/70">Room Code</div>
-                <div className="font-mono-num text-3xl font-bold tracking-[0.2em] text-amber-300 mt-0.5">
+                <div className="text-[10px] text-cyan-200/70">Room Code</div>
+                <div className="font-mono-num text-xl sm:text-2xl font-bold tracking-[0.2em] text-amber-300 leading-tight">
                   {room.roomCode}
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <button
                   onClick={handleCopy}
-                  className="min-h-[40px] px-3 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[34px] px-2.5 rounded-lg bg-white/10 hover:bg-white/15 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
-                  {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                   {copied ? 'Copied' : 'Copy'}
                 </button>
                 <button
                   onClick={handleRegenerate}
-                  className="min-h-[40px] px-3 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold cursor-pointer"
+                  className="min-h-[34px] px-2.5 rounded-lg bg-white/10 hover:bg-white/15 text-[11px] font-semibold cursor-pointer"
                 >
                   New
                 </button>
               </div>
             </div>
 
-            <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
               <label className="block">
-                <span className="text-xs font-medium text-cyan-100/80">Host Name</span>
+                <span className="text-[10px] font-medium text-cyan-100/80">Host Name</span>
                 <input
                   type="text"
                   value={hostName}
                   onChange={(e) => setHostName(e.target.value)}
                   maxLength={18}
-                  className="mt-1 w-full min-h-[44px] px-3 rounded-xl bg-[#04232a] border border-white/15 text-sm text-white focus:outline-none focus:border-cyan-300"
+                  className="mt-0.5 w-full min-h-[36px] px-2.5 rounded-lg bg-[#04232a] border border-white/15 text-xs text-white focus:outline-none focus:border-cyan-300"
                 />
               </label>
 
               <label className="block">
-                <span className="text-xs font-medium text-cyan-100/80">Starting Round</span>
+                <span className="text-[10px] font-medium text-cyan-100/80">Start Round</span>
                 <select
                   value={room.selectedRoundId}
                   onChange={(e) =>
                     setRoom((r) => ({ ...r, selectedRoundId: Number(e.target.value) }))
                   }
-                  className="mt-1 w-full min-h-[44px] px-3 rounded-xl bg-[#04232a] border border-white/15 text-sm text-white focus:outline-none focus:border-cyan-300"
+                  className="mt-0.5 w-full min-h-[36px] px-2 rounded-lg bg-[#04232a] border border-white/15 text-xs text-white focus:outline-none focus:border-cyan-300"
                 >
                   {LEVELS.map((lvl) => (
                     <option key={lvl.id} value={lvl.id}>
-                      {String(lvl.id).padStart(2, '0')}. {lvl.name} ({lvl.totalFish} fish)
+                      R{String(lvl.id).padStart(2, '0')} · {lvl.name}
                     </option>
                   ))}
                 </select>
@@ -122,47 +114,42 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
 
             <button
               onClick={() => onStartLocalHostPreview(room.selectedRoundId, 'adventure')}
-              className="mt-auto min-h-[48px] rounded-xl bg-orange-500 hover:bg-orange-400 text-white font-bold text-sm inline-flex items-center justify-center gap-2 transition cursor-pointer"
+              className="mt-auto min-h-[40px] rounded-xl bg-orange-500 hover:bg-orange-400 text-white font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
             >
-              <Play className="w-4 h-4" />
+              <Play className="w-3.5 h-3.5 fill-current" />
               Test Round as Host
             </button>
           </section>
 
-          {/* Join & Architecture Info */}
-          <section className="rounded-2xl bg-[#083842] border border-white/12 p-6 flex flex-col gap-5">
-            <h2 className="font-display text-xl font-bold flex items-center gap-2">
-              <Users className="w-5 h-5 text-emerald-300" />
+          {/* Join a Host */}
+          <section className="rounded-2xl bg-[#083842] border border-white/12 p-3 sm:p-4 flex flex-col gap-2 sm:gap-3">
+            <h2 className="font-display text-sm sm:text-lg font-bold flex items-center gap-1.5">
+              <Users className="w-4 h-4 text-emerald-300" />
               Join a Host
             </h2>
 
-            <div className="space-y-3">
-              <label className="block">
-                <span className="text-xs font-medium text-cyan-100/80">Enter 4-Letter Code</span>
-                <input
-                  type="text"
-                  value={joinCode}
-                  onChange={(e) => setJoinCode(e.target.value.toUpperCase().slice(0, 4))}
-                  placeholder="ABCD"
-                  className="mt-1 w-full min-h-[44px] px-3 rounded-xl bg-[#04232a] border border-white/15 font-mono-num tracking-[0.2em] text-base text-white focus:outline-none focus:border-cyan-300"
-                />
-              </label>
-              <button
-                disabled
-                className="w-full min-h-[46px] rounded-xl bg-white/10 text-white/50 text-sm font-semibold cursor-not-allowed"
-              >
-                Online Joining Coming Next
-              </button>
-            </div>
+            <label className="block">
+              <span className="text-[10px] font-medium text-cyan-100/80">4-Letter Code</span>
+              <input
+                type="text"
+                value={joinCode}
+                onChange={(e) => setJoinCode(e.target.value.toUpperCase().slice(0, 4))}
+                placeholder="ABCD"
+                className="mt-0.5 w-full min-h-[38px] px-3 rounded-lg bg-[#04232a] border border-white/15 font-mono-num tracking-[0.2em] text-sm text-white focus:outline-none focus:border-cyan-300"
+              />
+            </label>
 
-            <div className="pt-4 border-t border-white/10 text-sm text-cyan-100/75 space-y-2 leading-relaxed">
-              <div className="font-semibold text-white">Ready for single-host networking:</div>
-              <p>
-                Every bomb, plant, harpoon, fan, freeze, vortex, and net runs through one
-                authoritative command handler so one browser host can stream state to invited
-                friends once you connect PeerJS or a WebSocket relay.
-              </p>
-            </div>
+            <button
+              disabled
+              className="w-full min-h-[38px] rounded-xl bg-white/10 text-white/55 text-xs font-semibold cursor-not-allowed"
+            >
+              Online Joining Coming Next
+            </button>
+
+            <p className="mp-desc pt-2 border-t border-white/10 text-[11px] sm:text-xs text-cyan-100/75 leading-snug">
+              All 7 tools route through one authoritative host command pipeline, ready for PeerJS or
+              WebSocket relay play later.
+            </p>
           </section>
         </div>
       </main>
