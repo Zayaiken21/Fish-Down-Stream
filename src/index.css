@@ -77,3 +77,51 @@
     animation: none;
   }
 }
+
+/* Sideways / landscape mobile game layout: put tool dock on the right thumb rail
+   so the playable river canvas expands to nearly full screen height! */
+.game-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-height: 0;
+  min-width: 0;
+}
+
+.game-dock-inner {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 0.35rem 0.4rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .game-body {
+    flex-direction: row;
+  }
+
+  .game-header-bar {
+    height: 2.35rem !important;
+  }
+
+  .game-dock {
+    border-top-width: 0 !important;
+    border-left: 1px solid rgba(34, 211, 238, 0.16);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+
+  .game-dock-inner {
+    flex-direction: column;
+    justify-content: safe center;
+    height: 100%;
+    padding: 0.25rem 0.3rem;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+}
+

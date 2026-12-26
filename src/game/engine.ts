@@ -112,9 +112,11 @@ export interface PointerAimState {
 export class DownstreamEngine {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
+  private renderScale = 1.5;
   private terrainCanvas: HTMLCanvasElement;
   private terrainCtx: CanvasRenderingContext2D;
   private terrainImg: ImageData;
+  private readonly tScale = 2; // 2x supersampled terrain eliminates jagged blocks
 
   private grid: Uint8Array = new Uint8Array(GW * GH);
   private hashHeads: Int32Array = new Int32Array(HASH_W * HASH_H);
@@ -164,6 +166,7 @@ export class DownstreamEngine {
   private paused = false;
   private outcome: 'playing' | 'won' | 'lost' = 'playing';
   private outcomeDelay = 0;
+  private quotaMetTimer = 0;
   private shakeTimer = 0;
   private shakeIntensity = 0;
   private hitstop = 0;
@@ -207,13 +210,18 @@ export class DownstreamEngine {
     if (!ctx) throw new Error('2D canvas unavailable');
     this.ctx = ctx;
 
+    // Crisp HD backing buffer scaled cleanly for Retina phones, tablets, and desktops
+    this.renderScale = Math.min(2, Math.max(1.5, window.devicePixelRatio || 1));
+    this.canvas.width = Math.round(WORLD_W * this.renderScale);
+    this.canvas.height = Math.round(WORLD_H * this.renderScale);
+
     this.terrainCanvas = document.createElement('canvas');
-    this.terrainCanvas.width = GW;
-    this.terrainCanvas.height = GH;
+    this.terrainCanvas.width = GW * this.tScale;
+    this.terrainCanvas.height = GH * this.tScale;
     const tCtx = this.terrainCanvas.getContext('2d');
     if (!tCtx) throw new Error('Offscreen terrain canvas unavailable');
     this.terrainCtx = tCtx;
-    this.terrainImg = tCtx.createImageData(GW, GH);
+    this.terrainImg = tCtx.createImageData(GW * this.tScale, GH * this.tScale);
 
     this.onHudUpdate = callbacks.onHudUpdate;
     this.onOutcome = callbacks.onOutcome;
@@ -283,6 +291,7 @@ export class DownstreamEngine {
     this.elapsed = 0;
     this.outcome = 'playing';
     this.outcomeDelay = 0;
+    this.quotaMetTimer = 0;
     this.paused = false;
     this.shakeTimer = 0;
     this.hitstop = 0;
@@ -733,9 +742,10 @@ export class DownstreamEngine {
     }
 
     sound.bomb();
-    this.shakeTimer = 0.24;
-    this.shakeIntensity = 7;
-    this.hitstop = 0.03;
+    this.shakeTimer = 0.22;
+    this.shakeIntensity = 6.5;
+    // No hitstop on bombs so fish & water stay fluid and never freeze mid-blast!
+    this.hitstop = 0;
 
     this.particles.push({
       x,
@@ -1726,15 +1736,31 @@ export class DownstreamEngine {
     const remainingToSpawn = this.spawners.reduce((s, sp) => s + sp.remainingFish, 0);
     const activeFish = this.fish.filter((f) => f.alive && !f.saved).length;
 
-    // Wait until all fish have finished or player can no longer meet quota
+    const quotaMet = this.savedFish >= this.level.quota;
+    const allFinished = remainingToSpawn === 0 && activeFish === 0 && this.elapsed > 1.5;
     const impossible =
       this.mode !== 'freeplay' &&
+      !quotaMet &&
       this.savedFish + remainingToSpawn + activeFish < this.level.quota;
 
-    if ((remainingToSpawn === 0 && activeFish === 0 && this.elapsed > 2) || impossible) {
+    // Trigger the Win Popup reliably once quota is met (even if a straggler fish is still tumbling)
+    if (quotaMet && this.mode !== 'freeplay') {
+      this.quotaMetTimer += dt;
+      if (allFinished || this.quotaMetTimer >= 1.4) {
+        this.outcome = 'won';
+        sound.win();
+        if (this.elapsed < this.level.timeBonusSec) {
+          this.score += Math.round((this.level.timeBonusSec - this.elapsed) * 10);
+        }
+        this.onOutcome(this.buildHudSnapshot());
+        return;
+      }
+    }
+
+    if (allFinished || impossible) {
       this.outcomeDelay += dt;
-      if (this.outcomeDelay >= 0.7) {
-        if (this.savedFish >= this.level.quota) {
+      if (this.outcomeDelay >= 0.45) {
+        if (quotaMet) {
           this.outcome = 'won';
           sound.win();
           if (this.elapsed < this.level.timeBonusSec) {
@@ -1744,8 +1770,7 @@ export class DownstreamEngine {
           this.outcome = 'lost';
           sound.lose();
         }
-        const snap = this.buildHudSnapshot();
-        this.onOutcome(snap);
+        this.onOutcome(this.buildHudSnapshot());
       }
     }
   }
@@ -1901,113 +1926,154 @@ export class DownstreamEngine {
     const data = this.terrainImg.data;
     const pal = BIOME_PALETTE[this.level.biome];
     const biome = this.level.biome;
+    const ts = this.tScale;
+    const tw = GW * ts;
+    const th = GH * ts;
 
-    for (let gy = 0; gy < GH; gy++) {
-      for (let gx = 0; gx < GW; gx++) {
-        const idx = gy * GW + gx;
-        const mat = this.grid[idx];
-        const p = idx * 4;
+    const sample = (gx: number, gy: number): number => {
+      if (gx < 0 || gx >= GW || gy < 0 || gy >= GH) return MAT_EMPTY;
+      return this.grid[gy * GW + gx];
+    };
+
+    for (let py = 0; py < th; py++) {
+      const fy = py / ts;
+      const gy = Math.floor(fy);
+      const sy = fy - gy; // 0 or 0.5 within cell
+      for (let px = 0; px < tw; px++) {
+        const fx = px / ts;
+        const gx = Math.floor(fx);
+        const sx = fx - gx;
+        const p = (py * tw + px) * 4;
+
+        const mat = sample(gx, gy);
         if (mat === MAT_EMPTY) {
           data[p + 3] = 0;
           continue;
         }
 
-        const aboveEmpty = gy === 0 || this.grid[(gy - 1) * GW + gx] === MAT_EMPTY;
-        const above2Empty = gy <= 1 || this.grid[(gy - 2) * GW + gx] === MAT_EMPTY;
-        const belowEmpty = gy === GH - 1 || this.grid[(gy + 1) * GW + gx] === MAT_EMPTY;
-        const below2Empty = gy >= GH - 2 || this.grid[(gy + 2) * GW + gx] === MAT_EMPTY;
-        const leftEmpty = gx === 0 || this.grid[gy * GW + (gx - 1)] === MAT_EMPTY;
-        const rightEmpty = gx === GW - 1 || this.grid[gy * GW + (gx + 1)] === MAT_EMPTY;
+        const nUp = sample(gx, gy - 1) === MAT_EMPTY;
+        const nDown = sample(gx, gy + 1) === MAT_EMPTY;
+        const nLeft = sample(gx - 1, gy) === MAT_EMPTY;
+        const nRight = sample(gx + 1, gy) === MAT_EMPTY;
 
-        // Directional top-left 3D lighting
+        // Smooth 2x chamfered corner rounding so cliffs feel sculpted, never blocky!
+        let alpha = 255;
+        if (nUp && nLeft && sx < 0.25 && sy < 0.25) alpha = 0;
+        else if (nUp && nRight && sx > 0.25 && sy < 0.25) alpha = 0;
+        else if (nDown && nLeft && sx < 0.25 && sy > 0.25) alpha = 0;
+        else if (nDown && nRight && sx > 0.25 && sy > 0.25) alpha = 0;
+        if (alpha === 0) {
+          data[p + 3] = 0;
+          continue;
+        }
+
+        const above2Empty = gy <= 1 || sample(gx, gy - 2) === MAT_EMPTY;
+        const below2Empty = gy >= GH - 2 || sample(gx, gy + 2) === MAT_EMPTY;
+        const isTopLip = nUp && sy < 0.25;
+        const isBotLip = nDown && sy > 0.25;
+
+        // Rich top-left 3D directional lighting & warm/cool ambient occlusion
         let light = 0;
-        if (aboveEmpty || leftEmpty) light += 26;
-        else if (above2Empty) light += 11;
-        if (belowEmpty || rightEmpty) light -= 28;
+        if (nUp || nLeft) light += 28;
+        else if (above2Empty) light += 12;
+        if (nDown || nRight) light -= 30;
         else if (below2Empty) light -= 14;
+        if (isTopLip) light += 14;
+        if (isBotLip) light -= 16;
 
-        // Organic geological noise & strata
-        const wave = Math.sin(gy * 0.42 + Math.sin(gx * 0.14) * 2.2) * 14;
-        const grain = (((gx * 73 + gy * 151) ^ (gx * 13)) & 15) - 8;
+        // Higher-frequency organic geological strata & grain
+        const wave = Math.sin(py * 0.23 + Math.sin(px * 0.08) * 2.4) * 14;
+        const micro = Math.sin(px * 0.35 + py * 0.19) * 6;
+        const grain = (((px * 73 + py * 151) ^ (px * 13)) & 15) - 8;
 
         let r = 0;
         let g = 0;
         let b = 0;
-        let a = 255;
 
         if (mat === MAT_ROCK) {
-          r = pal.rockBase[0] + wave * 0.75 + grain * 0.9 + light * 0.9;
-          g = pal.rockBase[1] + wave * 0.7 + grain * 0.8 + light * 0.9;
-          b = pal.rockBase[2] + wave * 0.8 + grain * 0.9 + light * 1.0;
-          // Sunlit wet moss rim on tropical rock
-          if (aboveEmpty && biome === 'tropical') {
-            r += 8;
-            g += 28;
-            b += 10;
-          } else if (aboveEmpty && biome === 'arctic') {
-            r = Math.min(255, r + 95);
-            g = Math.min(255, g + 115);
-            b = Math.min(255, b + 135);
-          } else if (aboveEmpty && biome === 'canyon') {
-            r += 32;
-            g += 18;
+          r = pal.rockBase[0] + wave * 0.72 + micro + grain * 0.8 + light * 0.9;
+          g = pal.rockBase[1] + wave * 0.68 + micro + grain * 0.7 + light * 0.9;
+          b = pal.rockBase[2] + wave * 0.78 + micro + grain * 0.8 + light * 1.0;
+          if (nUp && biome === 'tropical') {
+            r += 10;
+            g += 34;
+            b += 12;
+          } else if (nUp && biome === 'arctic') {
+            r = Math.min(255, r + 102);
+            g = Math.min(255, g + 122);
+            b = Math.min(255, b + 140);
+          } else if (nUp && biome === 'canyon') {
+            r += 38;
+            g += 20;
             b += 4;
           }
+          // Glossy wet rim shimmer on sunlit bevels
+          if (isTopLip) {
+            r += 18;
+            g += 20;
+            b += 22;
+          }
         } else if (mat === MAT_DIRT) {
-          if (aboveEmpty || (above2Empty && biome === 'tropical')) {
+          if (nUp || (above2Empty && biome === 'tropical')) {
             if (biome === 'tropical') {
-              const blade = (gx + gy) % 3 === 0 ? 18 : 0;
-              r = pal.dirtTop[0] + blade + light * 0.4;
-              g = pal.dirtTop[1] + blade * 1.2 + light * 0.6;
+              const blade = (px + py) % 4 === 0 ? 18 : 0;
+              r = pal.dirtTop[0] + blade + micro * 0.6 + light * 0.4;
+              g = pal.dirtTop[1] + blade * 1.2 + micro * 0.8 + light * 0.65;
               b = pal.dirtTop[2] + light * 0.3;
-              // Tiny sunlit flower specks on tropical grass
-              if (aboveEmpty && ((gx * 29 + gy * 7) % 37 === 0)) {
-                r = 253;
-                g = 224;
-                b = 71;
+              // Sunlit wildflower specks along lush grass tops
+              if (isTopLip && (px * 29 + py * 7) % 53 === 0) {
+                r = 254;
+                g = 240;
+                b = 138;
+              } else if (isTopLip && (px * 19 + py * 13) % 71 === 0) {
+                r = 251;
+                g = 146;
+                b = 160;
               }
             } else if (biome === 'arctic') {
-              r = 232 + grain * 0.5;
-              g = 246 + grain * 0.4;
+              r = 234 + grain * 0.4 + (isTopLip ? 16 : 0);
+              g = 247 + grain * 0.4 + (isTopLip ? 8 : 0);
               b = 255;
             } else {
               r = pal.dirtTop[0] + wave * 0.6 + light * 0.5;
-              g = pal.dirtTop[1] + wave * 0.5 + light * 0.4;
+              g = pal.dirtTop[1] + wave * 0.5 + light * 0.45;
               b = pal.dirtTop[2] + grain;
             }
           } else {
-            const band = Math.sin(gy * 0.55 + gx * 0.06) * 16;
-            r = pal.dirtBase[0] + band + grain * 1.1 + light * 0.7;
-            g = pal.dirtBase[1] + band * 0.7 + grain * 0.8 + light * 0.6;
-            b = pal.dirtBase[2] + band * 0.45 + grain * 0.6 + light * 0.5;
+            const band = Math.sin(py * 0.28 + px * 0.04) * 16;
+            const pebble = ((px * 31 + py * 17) % 29 === 0 ? -18 : 0);
+            r = pal.dirtBase[0] + band + pebble + grain * 0.9 + light * 0.7;
+            g = pal.dirtBase[1] + band * 0.72 + pebble + grain * 0.7 + light * 0.6;
+            b = pal.dirtBase[2] + band * 0.48 + pebble + grain * 0.5 + light * 0.5;
           }
         } else if (mat === MAT_PLANT) {
-          const braid = Math.sin((gx + gy) * 0.85) * 20;
-          r = 20 + Math.max(0, braid * 0.4) + (aboveEmpty ? 28 : 0) + light * 0.4;
-          g = 148 + braid + (aboveEmpty ? 42 : 0) + light * 0.7;
-          b = 76 + Math.max(0, braid * 0.4) + light * 0.4;
-          if (aboveEmpty && (gx * 17) % 11 === 0) {
-            r = 163;
-            g = 230;
-            b = 53;
+          const braid = Math.sin((px + py) * 0.44) * 22;
+          r = 18 + Math.max(0, braid * 0.45) + (nUp ? 28 : 0) + light * 0.45;
+          g = 152 + braid + (nUp ? 44 : 0) + light * 0.75;
+          b = 76 + Math.max(0, braid * 0.45) + light * 0.4;
+          if (isTopLip && (px * 13) % 17 === 0) {
+            r = 190;
+            g = 242;
+            b = 100;
           }
         } else if (mat === MAT_ICE) {
-          const facet = ((gx * 5 + gy * 3) % 9 === 0 ? 34 : 0) + Math.sin(gx * 0.3 - gy * 0.3) * 14;
-          r = 122 + facet + (aboveEmpty ? 68 : 0) + light * 0.7;
-          g = 222 + facet * 0.6 + (aboveEmpty ? 28 : 0) + light * 0.6;
-          b = 248 + (aboveEmpty ? 7 : 0);
-          a = 236;
+          const facet = ((px * 5 + py * 3) % 13 === 0 ? 38 : 0) + Math.sin(px * 0.16 - py * 0.16) * 16;
+          r = 128 + facet + (nUp ? 68 : 0) + light * 0.7;
+          g = 224 + facet * 0.6 + (nUp ? 28 : 0) + light * 0.6;
+          b = 250 + (nUp ? 5 : 0);
+          alpha = 232;
         } else if (mat === MAT_GATE) {
-          const stripe = Math.floor((gx + gy) / 3) % 2 === 0;
-          r = (stripe ? 245 : 64) + light * 0.6;
-          g = (stripe ? 165 : 78) + light * 0.5;
-          b = (stripe ? 22 : 98) + light * 0.5;
+          const stripe = Math.floor((px + py) / 6) % 2 === 0;
+          const rivet = (px % 10 === 2 || px % 10 === 3) && (py % 10 === 2 || py % 10 === 3);
+          r = (rivet ? 254 : stripe ? 245 : 64) + light * 0.6;
+          g = (rivet ? 240 : stripe ? 165 : 78) + light * 0.5;
+          b = (rivet ? 138 : stripe ? 22 : 98) + light * 0.5;
         }
 
         data[p] = Math.max(0, Math.min(255, r));
         data[p + 1] = Math.max(0, Math.min(255, g));
         data[p + 2] = Math.max(0, Math.min(255, b));
-        data[p + 3] = a;
+        data[p + 3] = alpha;
       }
     }
 
@@ -2018,6 +2084,7 @@ export class DownstreamEngine {
     if (!this.level) return;
     const ctx = this.ctx;
     ctx.save();
+    ctx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
 
     if (this.shakeTimer > 0) {
       const mag = this.shakeIntensity * (this.shakeTimer / 0.24);
@@ -2039,10 +2106,10 @@ export class DownstreamEngine {
       );
       ctx.fillStyle =
         this.level.biome === 'tropical'
-          ? 'rgba(6, 40, 52, 0.16)'
+          ? 'rgba(6, 40, 52, 0.12)'
           : this.level.biome === 'canyon'
-            ? 'rgba(42, 20, 12, 0.2)'
-            : 'rgba(6, 18, 36, 0.24)';
+            ? 'rgba(42, 20, 12, 0.16)'
+            : 'rgba(6, 18, 36, 0.2)';
       ctx.fillRect(0, 0, WORLD_W, WORLD_H);
     } else {
       const grad = ctx.createLinearGradient(0, 0, 0, WORLD_H);
@@ -2052,29 +2119,28 @@ export class DownstreamEngine {
       ctx.fillRect(0, 0, WORLD_W, WORLD_H);
     }
 
-    // 1b. Living animated atmosphere (god-rays, aurora curtains, soaring birds, snow/motes)
+    // 1b. Living animated atmosphere (god-rays, aurora curtains, drifting clouds, stars, birds, snow/motes)
     this.renderAtmosphere(ctx);
 
     // 2. Geysers
     this.renderGeysers(ctx);
 
-    // 3. Soft 3D contact shadow behind terrain islands for floating diorama depth
+    // 3. Soft 3D contact shadow behind sculpted terrain islands
     ctx.save();
-    ctx.shadowColor = 'rgba(2, 18, 28, 0.45)';
-    ctx.shadowBlur = 18;
+    ctx.shadowColor = 'rgba(2, 18, 28, 0.48)';
+    ctx.shadowBlur = 20;
     ctx.shadowOffsetX = 6;
-    ctx.shadowOffsetY = 10;
-    ctx.imageSmoothingEnabled = false;
+    ctx.shadowOffsetY = 11;
+    ctx.imageSmoothingEnabled = true;
     ctx.drawImage(this.terrainCanvas, 0, 0, WORLD_W, WORLD_H);
     ctx.restore();
 
     // 4. Liquid-glass volumetric water
     this.renderWater(ctx);
 
-    // 5. Crisp 3D-shaded terrain pass
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(this.terrainCanvas, 0, 0, WORLD_W, WORLD_H);
+    // 5. Smooth 2× sculpted terrain pass (zero jagged edges!)
     ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.terrainCanvas, 0, 0, WORLD_W, WORLD_H);
 
     // 6. Switches & Rolling Boulders
     this.renderSwitches(ctx);
@@ -2099,27 +2165,27 @@ export class DownstreamEngine {
     // 12. Iridescent Sky Spawner Bubbles
     this.renderSpawners(ctx);
 
-    // 13. Multi-Layer Ocean Waves & Glowing Safe Buoy Beacons
+    // 13. Multi-Layer Ocean Waves, swaying kelp silhouettes & Glowing Safe Buoy Beacons
     this.renderOceanAndBuoys(ctx);
 
     // 14. Projectiles & Cinematic Particles
     this.renderProjectiles(ctx);
     this.renderParticles(ctx);
 
-    // 15. Active aim preview
+    // 15. Active aim preview + crisp tool radius ring
     this.renderAimPreview(ctx);
 
     // Subtle cinematic edge vignette for theater depth
     const vig = ctx.createRadialGradient(
       WORLD_W * 0.5,
       WORLD_H * 0.45,
-      WORLD_W * 0.34,
+      WORLD_W * 0.36,
       WORLD_W * 0.5,
       WORLD_H * 0.5,
-      WORLD_W * 0.72
+      WORLD_W * 0.74
     );
     vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, 'rgba(2, 16, 24, 0.28)');
+    vig.addColorStop(1, 'rgba(2, 16, 24, 0.24)');
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
@@ -2153,13 +2219,29 @@ export class DownstreamEngine {
       }
       ctx.restore();
 
+      // Soft drifting cumulus puffs for parallax atmospheric depth
+      ctx.save();
+      for (let i = 0; i < 4; i++) {
+        const cx = ((i * 290 + t * (7 + i * 2.5)) % (WORLD_W + 220)) - 110;
+        const cy = 62 + (i % 2) * 34 + Math.sin(t * 0.5 + i) * 6;
+        const r = 34 + (i % 3) * 12;
+        ctx.fillStyle =
+          biome === 'tropical' ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 237, 213, 0.16)';
+        ctx.beginPath();
+        ctx.arc(cx - r * 0.55, cy + 6, r * 0.62, 0, Math.PI * 2);
+        ctx.arc(cx, cy - 4, r * 0.85, 0, Math.PI * 2);
+        ctx.arc(cx + r * 0.6, cy + 7, r * 0.58, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
       // Distant soaring birds
       for (let i = 0; i < 4; i++) {
         const bx = ((t * (18 + i * 5) + i * 290) % (WORLD_W + 90)) - 45;
         const by = 78 + i * 26 + Math.sin(t * 1.8 + i) * 6;
         const flap = Math.sin(t * 5.2 + i * 1.7) * 5;
-        ctx.strokeStyle = biome === 'tropical' ? 'rgba(255,255,255,0.55)' : 'rgba(255,237,213,0.48)';
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = biome === 'tropical' ? 'rgba(255,255,255,0.62)' : 'rgba(255,237,213,0.52)';
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.moveTo(bx - 10, by + flap);
         ctx.quadraticCurveTo(bx - 4, by - 4, bx, by);
@@ -2168,19 +2250,30 @@ export class DownstreamEngine {
       }
 
       // Floating warm sun-motes / dust particles
-      for (let i = 0; i < 24; i++) {
+      for (let i = 0; i < 28; i++) {
         const mx = ((i * 79 + t * (10 + (i % 4) * 5)) % (WORLD_W + 40)) - 20;
         const my = ((i * 53 - t * (6 + (i % 3) * 4)) % WORLD_H + WORLD_H) % WORLD_H;
         const pulse = (Math.sin(t * 3 + i) + 1) * 0.5;
         ctx.fillStyle =
           biome === 'tropical'
-            ? `rgba(254, 249, 195, ${0.18 + pulse * 0.42})`
-            : `rgba(253, 186, 116, ${0.18 + pulse * 0.4})`;
+            ? `rgba(254, 249, 195, ${0.18 + pulse * 0.44})`
+            : `rgba(253, 186, 116, ${0.18 + pulse * 0.42})`;
         ctx.beginPath();
         ctx.arc(mx, my, 1.4 + pulse * 2.2, 0, Math.PI * 2);
         ctx.fill();
       }
     } else {
+      // Arctic: Twinkling starlight behind rippling Aurora Borealis
+      for (let i = 0; i < 26; i++) {
+        const sx = (i * 83 + 29) % WORLD_W;
+        const sy = (i * 37 + 17) % 190;
+        const tw = 0.25 + (Math.sin(t * 2.8 + i * 2.1) + 1) * 0.35;
+        ctx.fillStyle = `rgba(240, 249, 255, ${tw})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1 + (i % 2) * 0.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       // Arctic: Rippling Northern Lights Aurora Curtains
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
@@ -2190,7 +2283,7 @@ export class DownstreamEngine {
         grad.addColorStop(0, 'rgba(52, 211, 153, 0)');
         grad.addColorStop(
           0.45,
-          band === 1 ? 'rgba(103, 232, 249, 0.22)' : 'rgba(52, 211, 153, 0.2)'
+          band === 1 ? 'rgba(103, 232, 249, 0.26)' : 'rgba(52, 211, 153, 0.22)'
         );
         grad.addColorStop(1, 'rgba(167, 139, 250, 0)');
         ctx.fillStyle = grad;
@@ -2208,11 +2301,11 @@ export class DownstreamEngine {
       ctx.restore();
 
       // Gentle falling crystalline snowflakes
-      for (let i = 0; i < 36; i++) {
+      for (let i = 0; i < 40; i++) {
         const sx = ((i * 67 + Math.sin(t * 1.1 + i) * 26 + t * 14) % WORLD_W + WORLD_W) % WORLD_W;
         const sy = ((i * 41 + t * (28 + (i % 5) * 9)) % WORLD_H + WORLD_H) % WORLD_H;
         const r = 1.2 + (i % 3) * 1.1;
-        ctx.fillStyle = `rgba(240, 249, 255, ${0.35 + (i % 3) * 0.18})`;
+        ctx.fillStyle = `rgba(240, 249, 255, ${0.38 + (i % 3) * 0.18})`;
         ctx.beginPath();
         ctx.arc(sx, sy, r, 0, Math.PI * 2);
         ctx.fill();
@@ -3036,15 +3129,36 @@ export class DownstreamEngine {
     }
     ctx.stroke();
 
+    // Subtle swaying underwater kelp silhouettes for deep diorama grounding
+    ctx.save();
+    for (let i = 0; i < 11; i++) {
+      const kx = 48 + i * 92;
+      const kh = 28 + (i % 3) * 14;
+      const sway = Math.sin(this.elapsed * 2 + i * 0.9) * 8;
+      ctx.strokeStyle =
+        this.level.biome === 'arctic'
+          ? 'rgba(125, 211, 252, 0.2)'
+          : this.level.biome === 'canyon'
+            ? 'rgba(251, 146, 60, 0.16)'
+            : 'rgba(16, 185, 129, 0.26)';
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(kx, WORLD_H + 4);
+      ctx.quadraticCurveTo(kx + sway, WORLD_H - kh * 0.5, kx - sway * 0.5, WORLD_H - kh);
+      ctx.stroke();
+    }
+    ctx.restore();
+
     // Underwater moving caustic streaks
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 24; i++) {
       const cx = ((i * 68 + this.elapsed * 26) % (WORLD_W + 60)) - 30;
-      const cy = wl + 18 + (i % 3) * 14;
-      ctx.fillStyle = 'rgba(165, 243, 252, 0.25)';
+      const cy = wl + 16 + (i % 3) * 14;
+      ctx.fillStyle = 'rgba(165, 243, 252, 0.28)';
       ctx.beginPath();
-      ctx.ellipse(cx, cy, 18 + Math.sin(this.elapsed * 4 + i) * 6, 2.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy, 18 + Math.sin(this.elapsed * 4 + i) * 6, 2.6, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -3181,8 +3295,29 @@ export class DownstreamEngine {
     if (!this.aim.active) return;
     const meta = TOOL_META[this.selectedTool];
     ctx.save();
+
+    // Show crisp area-of-effect radius ring for blast/plant/freeze/vortex tools
+    const radiusMap: Partial<Record<ToolId, number>> = {
+      bomb: 54,
+      plant: 36,
+      freeze: 60,
+      vortex: 64,
+    };
+    const aoe = radiusMap[this.selectedTool];
+    if (aoe) {
+      ctx.fillStyle = `${meta.accent}22`;
+      ctx.strokeStyle = `${meta.accent}cc`;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.arc(this.aim.curX, this.aim.curY, aoe, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
     ctx.strokeStyle = meta.accent;
-    ctx.lineWidth = 4.5;
+    ctx.lineWidth = 4;
     ctx.setLineDash([8, 8]);
     ctx.beginPath();
     ctx.moveTo(this.aim.startX, this.aim.startY);
@@ -3192,10 +3327,10 @@ export class DownstreamEngine {
 
     ctx.fillStyle = meta.accent;
     ctx.beginPath();
-    ctx.arc(this.aim.startX, this.aim.startY, 8, 0, Math.PI * 2);
+    ctx.arc(this.aim.startX, this.aim.startY, 7.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(this.aim.curX, this.aim.curY, 8, 0, Math.PI * 2);
+    ctx.arc(this.aim.curX, this.aim.curY, 7.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -3229,7 +3364,7 @@ export class DownstreamEngine {
       outcome: this.outcome,
       stars,
       hint: this.level.hint,
-      showHint: this.showHint && this.elapsed < 10,
+      showHint: this.showHint && this.elapsed < 6,
       survivalWave: this.survivalWave,
       waterCount: this.drops.length,
     };
