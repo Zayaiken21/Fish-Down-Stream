@@ -11,11 +11,14 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import heroLagoonImg from './assets/images/hero_lagoon_title_1798319770460.jpg';
+import biomeTropicalImg from './assets/images/biome_tropical_sky_1798319770590.jpg';
+import biomeCanyonImg from './assets/images/biome_canyon_sky_1798319771499.jpg';
+import biomeArcticImg from './assets/images/biome_arctic_sky_1798319771677.jpg';
 import { GameView } from './components/GameView';
 import { MultiplayerView } from './components/MultiplayerView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { TitleBackdropCanvas } from './components/TitleBackdropCanvas';
 import { sound } from './game/audio';
 import { createSurvivalLevel, getLevelById, LEVELS } from './game/levels';
 import { getTotalStars, loadSave, persistSave } from './game/storage';
@@ -172,10 +175,15 @@ export function App() {
   }
 
   if (screen === 'LEVEL_SELECT') {
-    const biomes: Array<{ id: 'tropical' | 'canyon' | 'arctic'; title: string; range: string }> = [
-      { id: 'tropical', title: 'Tropical Lagoon', range: 'Rounds 1–4' },
-      { id: 'canyon', title: 'Geyser Canyon', range: 'Rounds 5–7' },
-      { id: 'arctic', title: 'Aurora Glacier', range: 'Rounds 8–10' },
+    const biomes: Array<{
+      id: 'tropical' | 'canyon' | 'arctic';
+      title: string;
+      range: string;
+      img: string;
+    }> = [
+      { id: 'tropical', title: 'Tropical Lagoon', range: 'Rounds 1–4', img: biomeTropicalImg },
+      { id: 'canyon', title: 'Geyser Canyon', range: 'Rounds 5–7', img: biomeCanyonImg },
+      { id: 'arctic', title: 'Aurora Glacier', range: 'Rounds 8–10', img: biomeArcticImg },
     ];
 
     return (
@@ -242,9 +250,20 @@ export function App() {
             const group = LEVELS.filter((l) => l.biome === biome.id);
             return (
               <section key={biome.id} className="space-y-4">
-                <div className="flex items-baseline justify-between border-b border-white/10 pb-2">
-                  <h2 className="font-display text-xl sm:text-2xl font-bold">{biome.title}</h2>
-                  <span className="text-xs sm:text-sm text-cyan-200/70">{biome.range}</span>
+                <div className="relative h-20 rounded-2xl overflow-hidden border border-white/15 flex items-end justify-between px-5 pb-3 shadow-xl">
+                  <img
+                    src={biome.img}
+                    alt={biome.title}
+                    referrerPolicy="no-referrer"
+                    className="absolute inset-0 w-full h-full object-cover object-center"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#04232a]/90 via-[#04232a]/35 to-transparent" />
+                  <h2 className="relative z-10 font-display text-xl sm:text-2xl font-bold drop-shadow">
+                    {biome.title}
+                  </h2>
+                  <span className="relative z-10 text-xs sm:text-sm font-semibold text-cyan-100/90">
+                    {biome.range}
+                  </span>
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -311,22 +330,15 @@ export function App() {
     );
   }
 
-  // TITLE MENU — full-bleed sunlit tropical sky-lagoon hero
+  // TITLE MENU — full-bleed LIVE animated sunlit tropical sky-lagoon diorama
   const nextUnbeaten =
     LEVELS.find((l) => (save.rounds[l.id]?.unlocked || l.id === 1) && (save.rounds[l.id]?.stars ?? 0) === 0)?.id ??
     1;
 
   return (
     <div className="relative min-h-screen w-full overflow-hidden bg-[#052930] text-white flex flex-col">
-      {/* Painted Lagoon Hero Artwork */}
-      <img
-        src={heroLagoonImg}
-        alt="Sunlit tropical waterfalls cascading into turquoise lagoon buoys"
-        referrerPolicy="no-referrer"
-        className="absolute inset-0 w-full h-full object-cover object-center"
-      />
-      {/* Measured scrim for crisp AA legibility */}
-      <div className="absolute inset-0 bg-gradient-to-t from-[#04232a] via-[#04232a]/55 to-[#04232a]/40" />
+      {/* Live 60 FPS animated lagoon waterfalls, waves, god-rays, birds & leaping 3D fish */}
+      <TitleBackdropCanvas />
 
       {/* Clean Minimal Top Bar (3 zones) */}
       <header className="relative z-10 pt-safe px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
