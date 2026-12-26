@@ -29,6 +29,8 @@ import {
   type PlacedVortex,
   type PlayerCommand,
   type Projectile,
+  type RemoteCursor,
+  type TeamHostSyncState,
   type TerrainShape,
   type ToolId,
   type WaterDrop,
@@ -187,6 +189,13 @@ export class DownstreamEngine {
   private onHudUpdate: (snapshot: HudSnapshot) => void;
   private onOutcome: (snapshot: HudSnapshot) => void;
   private onSpendCoin: (amount: number) => boolean;
+  private onLocalCommand?: (cmd: PlayerCommand) => void;
+  private onLocalCursor?: (x: number, y: number, tool: ToolId, active: boolean) => void;
+  private localPlayerId = 'local-player';
+  private localPlayerColor = '#f97316';
+  private remoteCursors: RemoteCursor[] = [];
+  private lastCursorEmit = 0;
+  private outcomeNotified = false;
 
   private bgImages: Partial<Record<BiomeId, HTMLImageElement>> = {};
   private bgSources: Record<BiomeId, string> = {
@@ -203,6 +212,10 @@ export class DownstreamEngine {
       onHudUpdate: (snapshot: HudSnapshot) => void;
       onOutcome: (snapshot: HudSnapshot) => void;
       onSpendCoin: (amount: number) => boolean;
+      onLocalCommand?: (cmd: PlayerCommand) => void;
+      onLocalCursor?: (x: number, y: number, tool: ToolId, active: boolean) => void;
+      localPlayerId?: string;
+      localPlayerColor?: string;
     }
   ) {
     this.canvas = canvas;
@@ -226,8 +239,67 @@ export class DownstreamEngine {
     this.onHudUpdate = callbacks.onHudUpdate;
     this.onOutcome = callbacks.onOutcome;
     this.onSpendCoin = callbacks.onSpendCoin;
+    this.onLocalCommand = callbacks.onLocalCommand;
+    this.onLocalCursor = callbacks.onLocalCursor;
+    if (callbacks.localPlayerId) this.localPlayerId = callbacks.localPlayerId;
+    if (callbacks.localPlayerColor) this.localPlayerColor = callbacks.localPlayerColor;
 
     this.preloadBackgrounds();
+  }
+
+  public setRemoteCursors(cursors: RemoteCursor[]) {
+    this.remoteCursors = cursors;
+  }
+
+  public getTeamSyncState(): TeamHostSyncState {
+    const aliveFish = this.fish.reduce((acc, f) => acc + (f.alive && !f.saved ? 1 : 0), 0);
+    const stars =
+      this.outcome === 'won' && this.level
+        ? this.savedFish >= this.level.star3
+          ? 3
+          : this.savedFish >= this.level.star2
+            ? 2
+            : 1
+        : 0;
+    return {
+      savedFish: this.savedFish,
+      lostFish: this.lostFish,
+      aliveFish,
+      spawnedFish: this.spawnedFish,
+      score: this.score,
+      coinsEarned: this.coinsEarned,
+      tools: { ...this.tools },
+      outcome: this.outcome,
+      stars,
+      elapsed: this.elapsed,
+    };
+  }
+
+  public applyTeamHostSync(sync: TeamHostSyncState) {
+    if (!this.level) return;
+    // Keep non-host teammate HUD, tool supply & final outcome locked to Host
+    this.tools = { ...sync.tools };
+    if (sync.savedFish > this.savedFish) {
+      this.savedFish = sync.savedFish;
+    }
+    if (sync.score > this.score) {
+      this.score = sync.score;
+    }
+    this.lostFish = Math.max(this.lostFish, sync.lostFish);
+    this.coinsEarned = Math.max(this.coinsEarned, sync.coinsEarned);
+    if (sync.outcome !== 'playing' && this.outcome === 'playing') {
+      this.outcome = sync.outcome;
+      this.savedFish = sync.savedFish;
+      this.score = sync.score;
+      this.coinsEarned = sync.coinsEarned;
+      if (sync.outcome === 'won') sound.win();
+      else sound.lose();
+      if (!this.outcomeNotified) {
+        this.outcomeNotified = true;
+        this.onOutcome(this.buildHudSnapshot());
+      }
+    }
+    this.emitHud();
   }
 
   private preloadBackgrounds() {
@@ -292,6 +364,7 @@ export class DownstreamEngine {
     this.outcome = 'playing';
     this.outcomeDelay = 0;
     this.quotaMetTimer = 0;
+    this.outcomeNotified = false;
     this.paused = false;
     this.shakeTimer = 0;
     this.hitstop = 0;
@@ -459,6 +532,13 @@ export class DownstreamEngine {
   }
 
   onPointerMove(wx: number, wy: number) {
+    if (this.onLocalCursor) {
+      const now = performance.now();
+      if (now - this.lastCursorEmit >= 55) {
+        this.lastCursorEmit = now;
+        this.onLocalCursor(wx, wy, this.selectedTool, this.aim.active);
+      }
+    }
     if (!this.aim.active) return;
     this.aim.curX = wx;
     this.aim.curY = wy;
@@ -477,8 +557,8 @@ export class DownstreamEngine {
 
   private dispatchToolCommand(tool: ToolId, x1: number, y1: number, x2?: number, y2?: number) {
     const cmd: PlayerCommand = {
-      id: `local-${this.tick}-${this.nextId}`,
-      playerId: 'local-player',
+      id: `${this.localPlayerId}-${this.tick}-${this.nextId}`,
+      playerId: this.localPlayerId,
       tick: this.tick,
       tool,
       x1,
@@ -487,14 +567,35 @@ export class DownstreamEngine {
       y2,
       timestamp: Date.now(),
     };
-    this.executeCommand(cmd);
+    const executed = this.executeCommand(cmd, false);
+    if (executed && this.onLocalCommand) {
+      this.onLocalCommand(cmd);
+    }
+  }
+
+  public applyRemoteCommand(cmd: PlayerCommand, accentColor = '#38bdf8'): boolean {
+    const ok = this.executeCommand(cmd, true);
+    if (ok) {
+      this.particles.push({
+        x: cmd.x1,
+        y: cmd.y1,
+        vx: 0,
+        vy: 0,
+        life: 0.42,
+        maxLife: 0.42,
+        size: 32,
+        color: accentColor,
+        kind: 'ring',
+      });
+    }
+    return ok;
   }
 
   /**
-   * Authoritative command entry point — designed so future single-host
-   * multiplayer can route remote player commands through this exact method.
+   * Authoritative command entry point — routes both local and remote P2P
+   * player commands through the exact same physics pipeline.
    */
-  public executeCommand(cmd: PlayerCommand): boolean {
+  public executeCommand(cmd: PlayerCommand, _fromRemote = false): boolean {
     const { tool, x1, y1 } = cmd;
     const x2 = cmd.x2 ?? x1 + 60;
     const y2 = cmd.y2 ?? y1;
@@ -1767,7 +1868,10 @@ export class DownstreamEngine {
         if (this.elapsed < this.level.timeBonusSec) {
           this.score += Math.round((this.level.timeBonusSec - this.elapsed) * 10);
         }
-        this.onOutcome(this.buildHudSnapshot());
+        if (!this.outcomeNotified) {
+          this.outcomeNotified = true;
+          this.onOutcome(this.buildHudSnapshot());
+        }
         return;
       }
     }
@@ -1785,7 +1889,10 @@ export class DownstreamEngine {
           this.outcome = 'lost';
           sound.lose();
         }
-        this.onOutcome(this.buildHudSnapshot());
+        if (!this.outcomeNotified) {
+          this.outcomeNotified = true;
+          this.onOutcome(this.buildHudSnapshot());
+        }
       }
     }
   }
@@ -2194,6 +2301,9 @@ export class DownstreamEngine {
     // 15. Active aim preview + crisp tool radius ring
     this.renderAimPreview(ctx);
 
+    // 16. Remote teammate cursors (Team Co-op P2P)
+    this.renderRemoteCursors(ctx);
+
     // Subtle cinematic edge vignette for theater depth
     const vig = ctx.createRadialGradient(
       WORLD_W * 0.5,
@@ -2209,6 +2319,51 @@ export class DownstreamEngine {
     ctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
     ctx.restore();
+  }
+
+  private renderRemoteCursors(ctx: CanvasRenderingContext2D) {
+    if (this.remoteCursors.length === 0) return;
+    const now = performance.now();
+    for (const c of this.remoteCursors) {
+      const age = now - c.updatedAt;
+      if (age > 4500) continue;
+      const alpha = age > 2500 ? Math.max(0, 1 - (age - 2500) / 2000) : 1;
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.92;
+      ctx.translate(c.x, c.y);
+
+      // Outer pulsing ring when dragging
+      ctx.beginPath();
+      ctx.arc(0, 0, c.active ? 16 : 10, 0, Math.PI * 2);
+      ctx.strokeStyle = c.color;
+      ctx.lineWidth = c.active ? 2.5 : 1.75;
+      ctx.stroke();
+
+      // Center pip
+      ctx.beginPath();
+      ctx.arc(0, 0, 4, 0, Math.PI * 2);
+      ctx.fillStyle = c.color;
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+
+      // Compact name badge
+      ctx.font = 'bold 10px system-ui, -apple-system, sans-serif';
+      const label = c.name.slice(0, 12);
+      const tw = ctx.measureText(label).width + 10;
+      ctx.fillStyle = 'rgba(4, 28, 36, 0.85)';
+      ctx.beginPath();
+      ctx.roundRect(8, -22, tw, 16, 5);
+      ctx.fill();
+      ctx.strokeStyle = c.color;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(label, 13, -10.5);
+
+      ctx.restore();
+    }
   }
 
   private renderAtmosphere(ctx: CanvasRenderingContext2D) {

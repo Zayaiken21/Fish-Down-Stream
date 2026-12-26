@@ -1,0 +1,250 @@
+{
+  "entities": {
+    "Lobby": {
+      "title": "Lobby",
+      "description": "Public or private multiplayer lobby hosted by one player for up to 4 players in Team Co-op or Versus Race mode.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[A-Z0-9]+$",
+          "description": "4-character uppercase room code matching the document ID."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36,
+          "description": "Display title shown in the global lobby browser."
+        },
+        "hostId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Immutable UID of the lobby host."
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Public display nickname of the host (never email/PII)."
+        },
+        "matchMode": {
+          "type": "string",
+          "enum": ["team", "versus"],
+          "description": "Team Co-op shares one world; Versus races independently on the same round."
+        },
+        "roundId": {
+          "type": "integer",
+          "description": "Selected round ID from 1 to 10."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "playing", "finished"],
+          "description": "Current lobby lifecycle state."
+        },
+        "maxPlayers": {
+          "type": "integer",
+          "description": "Always 4 players maximum."
+        },
+        "playerCount": {
+          "type": "integer",
+          "description": "Current player count from 1 to 4."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "When true, visible in the global lobby directory."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional server timestamp when current match started."
+        }
+      },
+      "required": [
+        "roomCode",
+        "name",
+        "hostId",
+        "hostName",
+        "matchMode",
+        "roundId",
+        "status",
+        "maxPlayers",
+        "playerCount",
+        "isPublic",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LobbyPlayer": {
+      "title": "LobbyPlayer",
+      "description": "Public player seat inside a multiplayer lobby (max 4 seats).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Immutable player UID matching document ID."
+        },
+        "lobbyId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[A-Z0-9]+$",
+          "description": "Parent lobby room code."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "description": "Public nickname inside the match."
+        },
+        "color": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Player cursor and badge hex color."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["host", "guest"],
+          "description": "Seat role in the lobby."
+        },
+        "team": {
+          "type": "string",
+          "enum": ["gold", "cyan"],
+          "description": "Team badge identifier."
+        },
+        "ready": {
+          "type": "boolean",
+          "description": "Whether the player is ready to launch."
+        },
+        "savedFish": {
+          "type": "integer",
+          "description": "Saved fish count reported for live leaderboard."
+        },
+        "score": {
+          "type": "integer",
+          "description": "Current match score."
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["playing", "won", "lost"],
+          "description": "Player match status."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when player joined."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when player slot last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "lobbyId",
+        "name",
+        "color",
+        "role",
+        "team",
+        "ready",
+        "savedFish",
+        "score",
+        "outcome",
+        "joinedAt",
+        "updatedAt"
+      ]
+    },
+    "WebRTCSignal": {
+      "title": "WebRTCSignal",
+      "description": "Ephemeral WebRTC SDP offer/answer or ICE candidate directed from one lobby member to another.",
+      "type": "object",
+      "properties": {
+        "lobbyId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[A-Z0-9]+$",
+          "description": "Parent lobby room code."
+        },
+        "fromUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Sender UID matching auth.uid."
+        },
+        "toUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Recipient UID inside the same lobby."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["offer", "answer", "ice"],
+          "description": "WebRTC signaling message type."
+        },
+        "sdp": {
+          "type": "string",
+          "maxLength": 12000,
+          "description": "Session Description Protocol text for offers/answers."
+        },
+        "sdpType": {
+          "type": "string",
+          "enum": ["offer", "answer"],
+          "description": "SDP type matching message type."
+        },
+        "candidate": {
+          "type": "string",
+          "maxLength": 2048,
+          "description": "ICE candidate string."
+        },
+        "sdpMid": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Optional ICE sdpMid."
+        },
+        "sdpMLineIndex": {
+          "type": "integer",
+          "description": "Optional ICE sdpMLineIndex."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["lobbyId", "fromUid", "toUid", "type", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/lobbies/{roomId}": {
+      "schema": { "$ref": "#/entities/Lobby" },
+      "description": "Global directory of hosted multiplayer lobbies (max 4 players each)."
+    },
+    "/lobbies/{roomId}/players/{playerId}": {
+      "schema": { "$ref": "#/entities/LobbyPlayer" },
+      "description": "Player seats and live scores inside a lobby."
+    },
+    "/lobbies/{roomId}/signals/{signalId}": {
+      "schema": { "$ref": "#/entities/WebRTCSignal" },
+      "description": "Directed WebRTC peer-to-peer offer/answer/ICE signaling mailbox."
+    }
+  }
+}

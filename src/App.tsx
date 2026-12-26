@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Coins,
@@ -14,20 +14,40 @@ import {
 import biomeTropicalImg from './assets/images/biome_tropical_sky_1798319770590.jpg';
 import biomeCanyonImg from './assets/images/biome_canyon_sky_1798319771499.jpg';
 import biomeArcticImg from './assets/images/biome_arctic_sky_1798319771677.jpg';
-import { GameView } from './components/GameView';
+import type { User } from 'firebase/auth';
+import { GameView, type MultiplayerGameSession } from './components/GameView';
 import { MultiplayerView } from './components/MultiplayerView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { TitleBackdropCanvas } from './components/TitleBackdropCanvas';
 import { sound } from './game/audio';
+import { subscribeAuth, testConnection } from './game/firebase';
 import { createSurvivalLevel, getLevelById, LEVELS } from './game/levels';
+import {
+  hostReturnToLobby,
+  hostStartLobbyMatch,
+  leaveHostedLobby,
+  P2PMeshManager,
+  subscribeLobby,
+  subscribeLobbyPlayers,
+  subscribePublicLobbies,
+  updateMyLobbyPlayer,
+} from './game/p2p';
 import { getTotalStars, loadSave, persistSave } from './game/storage';
 import type {
   GameMode,
   GameScreen,
   HudSnapshot,
   LevelDef,
+  LobbyDoc,
+  LobbyPlayerDoc,
+  MatchMode,
+  PeerLinkInfo,
+  PlayerCommand,
+  RemoteCursor,
   SaveData,
+  TeamHostSyncState,
+  VersusPlayerStat,
 } from './game/types';
 
 export function App() {
@@ -36,6 +56,25 @@ export function App() {
   const [mode, setMode] = useState<GameMode>('adventure');
   const [activeRoundId, setActiveRoundId] = useState<number>(1);
   const [survivalWave, setSurvivalWave] = useState<number>(1);
+
+  // Firebase Auth & Global P2P Multiplayer State
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [publicLobbies, setPublicLobbies] = useState<LobbyDoc[]>([]);
+  const [activeRoomCode, setActiveRoomCode] = useState<string | null>(null);
+  const [activeLobby, setActiveLobby] = useState<LobbyDoc | null>(null);
+  const [lobbyPlayers, setLobbyPlayers] = useState<LobbyPlayerDoc[]>([]);
+  const [peerInfos, setPeerInfos] = useState<Record<string, PeerLinkInfo>>({});
+  const [versusStats, setVersusStats] = useState<Record<string, VersusPlayerStat>>({});
+  const [remoteCursors, setRemoteCursors] = useState<Record<string, RemoteCursor>>({});
+  const [lobbyError, setLobbyError] = useState<string | null>(null);
+  const [inMultiplayerMatch, setInMultiplayerMatch] = useState(false);
+
+  const meshRef = useRef<P2PMeshManager | null>(null);
+  const incomingCmdQueueRef = useRef<Array<{ cmd: PlayerCommand; color: string }>>([]);
+  const incomingHostSyncRef = useRef<TeamHostSyncState | null>(null);
+  const lobbyPlayersRef = useRef<LobbyPlayerDoc[]>([]);
+  lobbyPlayersRef.current = lobbyPlayers;
 
   useEffect(() => {
     sound.setMuted(save.muted);
@@ -157,6 +196,231 @@ export function App() {
     }
   };
 
+  // Startup Firebase connectivity check & auth listener
+  useEffect(() => {
+    void testConnection();
+    return subscribeAuth((u) => {
+      setUser(u);
+      setAuthReady(true);
+    });
+  }, []);
+
+  // Subscribe to global public lobbies while browsing Multiplayer screen
+  useEffect(() => {
+    if (!authReady || !user || screen !== 'MULTIPLAYER' || activeRoomCode) {
+      return;
+    }
+    return subscribePublicLobbies(
+      (list) => setPublicLobbies(list),
+      (err) => setLobbyError(err.message)
+    );
+  }, [authReady, user, screen, activeRoomCode]);
+
+  // Subscribe to active lobby + players seat list
+  useEffect(() => {
+    if (!authReady || !user || !activeRoomCode) {
+      setActiveLobby(null);
+      setLobbyPlayers([]);
+      return;
+    }
+    const unsubLobby = subscribeLobby(
+      activeRoomCode,
+      (doc) => {
+        if (!doc) {
+          // Host closed the room
+          setActiveRoomCode(null);
+          setInMultiplayerMatch(false);
+          setActiveLobby(null);
+          setLobbyError('The host closed the lobby.');
+          setScreen('MULTIPLAYER');
+          return;
+        }
+        setActiveLobby(doc);
+        // Guests auto-launch when Host starts the match
+        if (doc.status === 'playing' && doc.hostId !== user.uid) {
+          setMode('adventure');
+          setActiveRoundId(doc.roundId);
+          setInMultiplayerMatch(true);
+          setScreen('PLAYING');
+        } else if (doc.status === 'waiting' && doc.hostId !== user.uid && inMultiplayerMatch) {
+          setInMultiplayerMatch(false);
+          setScreen('MULTIPLAYER');
+        }
+      },
+      (err) => setLobbyError(err.message)
+    );
+
+    const unsubPlayers = subscribeLobbyPlayers(
+      activeRoomCode,
+      (list) => {
+        setLobbyPlayers(list);
+      },
+      (err) => setLobbyError(err.message)
+    );
+
+    return () => {
+      unsubLobby();
+      unsubPlayers();
+    };
+  }, [authReady, user, activeRoomCode, inMultiplayerMatch]);
+
+  // Maintain persistent full-mesh WebRTC P2P connections across lobby & match
+  useEffect(() => {
+    if (!user || !activeRoomCode || !activeLobby) {
+      if (meshRef.current) {
+        meshRef.current.destroy();
+        meshRef.current = null;
+      }
+      setPeerInfos({});
+      setVersusStats({});
+      setRemoteCursors({});
+      return;
+    }
+
+    const isHost = activeLobby.hostId === user.uid;
+    if (!meshRef.current || meshRef.current.roomCode !== activeRoomCode) {
+      meshRef.current?.destroy();
+      meshRef.current = new P2PMeshManager(activeRoomCode, user.uid, isHost, {
+        onPeersChange: (infos) => setPeerInfos(infos),
+        onCommand: (cmd) => {
+          const sender = lobbyPlayersRef.current.find((p) => p.uid === cmd.playerId);
+          incomingCmdQueueRef.current.push({
+            cmd,
+            color: sender?.color ?? '#38bdf8',
+          });
+        },
+        onCursor: (cursor) => {
+          setRemoteCursors((prev) => ({ ...prev, [cursor.uid]: cursor }));
+        },
+        onHostSync: (state) => {
+          incomingHostSyncRef.current = state;
+        },
+        onVersusStat: (stat) => {
+          setVersusStats((prev) => ({ ...prev, [stat.uid]: stat }));
+        },
+        onMatchStart: (roundId, _matchMode) => {
+          setVersusStats({});
+          incomingCmdQueueRef.current = [];
+          incomingHostSyncRef.current = null;
+          setMode('adventure');
+          setActiveRoundId(roundId);
+          setInMultiplayerMatch(true);
+          setScreen('PLAYING');
+        },
+        onMatchReturnLobby: () => {
+          setInMultiplayerMatch(false);
+          setScreen('MULTIPLAYER');
+        },
+      });
+    }
+
+    meshRef.current.syncMemberUids(lobbyPlayers.map((p) => p.uid));
+  }, [user, activeRoomCode, activeLobby?.hostId, lobbyPlayers.map((p) => p.uid).join(',')]);
+
+  // Clean up mesh on unmount
+  useEffect(() => {
+    return () => {
+      meshRef.current?.destroy();
+      meshRef.current = null;
+    };
+  }, []);
+
+  const handleHostLaunchMatch = useCallback(
+    (roundId: number, matchMode: MatchMode) => {
+      setVersusStats({});
+      incomingCmdQueueRef.current = [];
+      incomingHostSyncRef.current = null;
+      meshRef.current?.broadcastGame({
+        type: 'match-start',
+        roundId,
+        matchMode,
+        ts: Date.now(),
+      });
+      setMode('adventure');
+      setActiveRoundId(roundId);
+      setInMultiplayerMatch(true);
+      setScreen('PLAYING');
+    },
+    []
+  );
+
+  const handleReturnToLobby = useCallback(() => {
+    if (activeLobby && user && activeLobby.hostId === user.uid) {
+      meshRef.current?.broadcastGame({ type: 'match-lobby', roundId: activeLobby.roundId });
+      void hostReturnToLobby(activeLobby.roomCode, activeLobby.roundId);
+    }
+    setInMultiplayerMatch(false);
+    setScreen('MULTIPLAYER');
+  }, [activeLobby, user]);
+
+  const handleHostNextRound = useCallback(
+    (roundId: number) => {
+      if (!activeLobby || !user || activeLobby.hostId !== user.uid) return;
+      void hostStartLobbyMatch(activeLobby.roomCode, lobbyPlayers, roundId).then(() => {
+        handleHostLaunchMatch(roundId, activeLobby.matchMode);
+      });
+    },
+    [activeLobby, user, lobbyPlayers, handleHostLaunchMatch]
+  );
+
+  const handleLeaveLobby = useCallback(() => {
+    meshRef.current?.destroy();
+    meshRef.current = null;
+    setActiveRoomCode(null);
+    setActiveLobby(null);
+    setLobbyPlayers([]);
+    setInMultiplayerMatch(false);
+    setPeerInfos({});
+    setVersusStats({});
+    setRemoteCursors({});
+  }, []);
+
+  const multiplayerSession: MultiplayerGameSession | null = useMemo(() => {
+    if (!inMultiplayerMatch || !activeLobby || !user) return null;
+    const mySeat = lobbyPlayers.find((p) => p.uid === user.uid);
+    return {
+      roomCode: activeLobby.roomCode,
+      matchMode: activeLobby.matchMode,
+      isHost: activeLobby.hostId === user.uid,
+      myUid: user.uid,
+      myName: mySeat?.name ?? user.displayName ?? 'Player',
+      myColor: mySeat?.color ?? '#f97316',
+      players: lobbyPlayers,
+      peerInfos,
+      versusStats,
+      remoteCursors: Object.values(remoteCursors),
+      incomingCmdQueueRef,
+      incomingHostSyncRef,
+      mesh: meshRef.current,
+      onReturnToLobby: handleReturnToLobby,
+      onHostNextRound: handleHostNextRound,
+    };
+  }, [
+    inMultiplayerMatch,
+    activeLobby,
+    user,
+    lobbyPlayers,
+    peerInfos,
+    versusStats,
+    remoteCursors,
+    handleReturnToLobby,
+    handleHostNextRound,
+  ]);
+
+  const handleRoundCompleteWithMp = useCallback(
+    (snap: HudSnapshot) => {
+      handleRoundComplete(snap);
+      if (inMultiplayerMatch && activeLobby) {
+        void updateMyLobbyPlayer(activeLobby.roomCode, {
+          savedFish: snap.savedFish,
+          score: snap.score,
+          outcome: snap.outcome,
+        }).catch(() => {});
+      }
+    },
+    [handleRoundComplete, inMultiplayerMatch, activeLobby]
+  );
+
   if (screen === 'PLAYING') {
     return (
       <>
@@ -167,12 +431,19 @@ export function App() {
           coinsBank={save.coins}
           muted={save.muted}
           onToggleMute={handleToggleMute}
-          onBackToMenu={() => setScreen(mode === 'survival' ? 'TITLE_MENU' : 'LEVEL_SELECT')}
+          onBackToMenu={() => {
+            if (inMultiplayerMatch) {
+              handleReturnToLobby();
+            } else {
+              setScreen(mode === 'survival' ? 'TITLE_MENU' : 'LEVEL_SELECT');
+            }
+          }}
           onNextRound={handleNextRound}
           onRestartSurvival={() => handleStartSurvival(1)}
-          onRoundComplete={handleRoundComplete}
+          onRoundComplete={handleRoundCompleteWithMp}
           onSpendCoins={handleSpendCoins}
           hasNextRound={mode === 'survival' || activeRoundId < LEVELS.length}
+          multiplayerSession={multiplayerSession}
         />
         <OfflineIndicator />
       </>
@@ -183,10 +454,27 @@ export function App() {
     return (
       <>
         <MultiplayerView
-          onBack={() => setScreen('TITLE_MENU')}
-          onStartLocalHostPreview={(roundId, selectedMode) =>
-            handleStartRound(roundId, selectedMode)
-          }
+          user={user}
+          authReady={authReady}
+          publicLobbies={publicLobbies}
+          activeLobby={activeLobby}
+          players={lobbyPlayers}
+          peerInfos={peerInfos}
+          lobbyError={lobbyError}
+          onClearError={() => setLobbyError(null)}
+          onEnterLobby={(code) => {
+            setLobbyError(null);
+            setActiveRoomCode(code);
+          }}
+          onLeaveLobby={handleLeaveLobby}
+          onHostLaunchMatch={handleHostLaunchMatch}
+          onBack={() => {
+            if (activeLobby && user) {
+              void leaveHostedLobby(activeLobby.roomCode, activeLobby.hostId === user.uid);
+            }
+            handleLeaveLobby();
+            setScreen('TITLE_MENU');
+          }}
         />
         <OfflineIndicator />
       </>

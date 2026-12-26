@@ -433,3 +433,81 @@ export interface HostRoomConfig {
   maxPlayers: number;
   players: HostPlayerSlot[];
 }
+
+export type MatchMode = 'team' | 'versus';
+
+export type LobbyStatus = 'waiting' | 'playing' | 'finished';
+
+export type PeerLinkState = 'connecting' | 'direct' | 'reconnecting' | 'lost';
+
+export interface LobbyDoc {
+  roomCode: string;
+  name: string;
+  hostId: string;
+  hostName: string;
+  matchMode: MatchMode;
+  roundId: number;
+  status: LobbyStatus;
+  maxPlayers: number;
+  playerCount: number;
+  isPublic: boolean;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface LobbyPlayerDoc {
+  uid: string;
+  lobbyId: string;
+  name: string;
+  color: string;
+  role: 'host' | 'guest';
+  team: 'gold' | 'cyan';
+  ready: boolean;
+  savedFish: number;
+  score: number;
+  outcome: 'playing' | 'won' | 'lost';
+}
+
+export interface PeerLinkInfo {
+  uid: string;
+  state: PeerLinkState;
+  pingMs: number | null;
+}
+
+export interface RemoteCursor {
+  uid: string;
+  name: string;
+  color: string;
+  x: number;
+  y: number;
+  tool: ToolId;
+  active: boolean;
+  updatedAt: number;
+}
+
+export interface VersusPlayerStat {
+  uid: string;
+  name: string;
+  color: string;
+  savedFish: number;
+  quota: number;
+  lostFish: number;
+  score: number;
+  stars: number;
+  outcome: 'playing' | 'won' | 'lost';
+  pingMs: number | null;
+}
+
+export interface TeamHostSyncState {
+  savedFish: number;
+  lostFish: number;
+  aliveFish: number;
+  spawnedFish: number;
+  score: number;
+  coinsEarned: number;
+  tools: Record<ToolId, number>;
+  outcome: 'playing' | 'won' | 'lost';
+  stars: number;
+  elapsed: number;
+}
+

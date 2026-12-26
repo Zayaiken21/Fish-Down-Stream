@@ -12,9 +12,11 @@ import {
   Star,
   Volume2,
   VolumeX,
+  Wifi,
 } from 'lucide-react';
 import { DownstreamEngine } from '../game/engine';
 import { WORLD_H, WORLD_W } from '../game/levels';
+import type { P2PMeshManager } from '../game/p2p';
 import {
   TOOL_META,
   TOOL_ORDER,
@@ -22,9 +24,34 @@ import {
   type GameMode,
   type HudSnapshot,
   type LevelDef,
+  type LobbyPlayerDoc,
+  type MatchMode,
+  type PeerLinkInfo,
+  type PlayerCommand,
+  type RemoteCursor,
+  type TeamHostSyncState,
   type ToolId,
+  type VersusPlayerStat,
 } from '../game/types';
 import { ToolIcon } from './ToolIcon';
+
+export interface MultiplayerGameSession {
+  roomCode: string;
+  matchMode: MatchMode;
+  isHost: boolean;
+  myUid: string;
+  myName: string;
+  myColor: string;
+  players: LobbyPlayerDoc[];
+  peerInfos: Record<string, PeerLinkInfo>;
+  versusStats: Record<string, VersusPlayerStat>;
+  remoteCursors: RemoteCursor[];
+  incomingCmdQueueRef: React.MutableRefObject<Array<{ cmd: PlayerCommand; color: string }>>;
+  incomingHostSyncRef: React.MutableRefObject<TeamHostSyncState | null>;
+  mesh: P2PMeshManager | null;
+  onReturnToLobby: () => void;
+  onHostNextRound: (roundId: number) => void;
+}
 
 interface GameViewProps {
   level: LevelDef;
@@ -39,6 +66,7 @@ interface GameViewProps {
   onRoundComplete: (snapshot: HudSnapshot) => void;
   onSpendCoins: (amount: number) => boolean;
   hasNextRound: boolean;
+  multiplayerSession?: MultiplayerGameSession | null;
 }
 
 const BIOME_BACKDROP: Record<BiomeId, string> = {
@@ -60,6 +88,7 @@ export const GameView: React.FC<GameViewProps> = ({
   onRoundComplete,
   onSpendCoins,
   hasNextRound,
+  multiplayerSession,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -109,12 +138,16 @@ export const GameView: React.FC<GameViewProps> = ({
   const onSpendCoinsRef = useRef(onSpendCoins);
   onSpendCoinsRef.current = onSpendCoins;
 
+  const mpRef = useRef(multiplayerSession);
+  mpRef.current = multiplayerSession;
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     setPaused(false);
     setHintDismissed(false);
 
+    const mp = mpRef.current;
     const engine = new DownstreamEngine(canvas, {
       onHudUpdate: (snap) => setHud(snap),
       onOutcome: (snap) => {
@@ -122,6 +155,31 @@ export const GameView: React.FC<GameViewProps> = ({
         onRoundCompleteRef.current(snap);
       },
       onSpendCoin: (amt) => onSpendCoinsRef.current(amt),
+      localPlayerId: mp?.myUid,
+      localPlayerColor: mp?.myColor,
+      onLocalCommand: (cmd) => {
+        const s = mpRef.current;
+        if (s?.mesh && s.matchMode === 'team') {
+          s.mesh.broadcastGame({ type: 'cmd', cmd });
+        }
+      },
+      onLocalCursor: (x, y, tool, active) => {
+        const s = mpRef.current;
+        if (s?.mesh && s.matchMode === 'team') {
+          s.mesh.broadcastTelemetry({
+            type: 'cursor',
+            cursor: {
+              uid: s.myUid,
+              name: s.myName,
+              color: s.myColor,
+              x,
+              y,
+              tool,
+              active,
+            },
+          });
+        }
+      },
     });
     engineRef.current = engine;
     engine.loadLevel(level, mode, coinsBank, survivalWave);
@@ -132,6 +190,69 @@ export const GameView: React.FC<GameViewProps> = ({
       engineRef.current = null;
     };
   }, [level, mode, survivalWave]);
+
+  // Drain incoming remote commands & host sync state in Team Co-op
+  useEffect(() => {
+    if (!multiplayerSession) return;
+    const timer = window.setInterval(() => {
+      const engine = engineRef.current;
+      const mp = mpRef.current;
+      if (!engine || !mp) return;
+
+      if (mp.matchMode === 'team') {
+        engine.setRemoteCursors(mp.remoteCursors);
+        const queue = mp.incomingCmdQueueRef.current;
+        while (queue.length > 0) {
+          const item = queue.shift();
+          if (item) {
+            engine.applyRemoteCommand(item.cmd, item.color);
+          }
+        }
+        if (!mp.isHost && mp.incomingHostSyncRef.current) {
+          engine.applyTeamHostSync(mp.incomingHostSyncRef.current);
+          mp.incomingHostSyncRef.current = null;
+        }
+      }
+    }, 50);
+    return () => window.clearInterval(timer);
+  }, [Boolean(multiplayerSession)]);
+
+  // Broadcast Team host authoritative state OR Versus live progress every 400ms
+  const hudRef = useRef(hud);
+  hudRef.current = hud;
+  useEffect(() => {
+    if (!multiplayerSession?.mesh) return;
+    const timer = window.setInterval(() => {
+      const mp = mpRef.current;
+      const engine = engineRef.current;
+      const h = hudRef.current;
+      if (!mp?.mesh || !engine) return;
+
+      if (mp.matchMode === 'team' && mp.isHost) {
+        mp.mesh.broadcastGame({
+          type: 'host-sync',
+          state: engine.getTeamSyncState(),
+        });
+      } else if (mp.matchMode === 'versus') {
+        mp.mesh.broadcastTelemetry({
+          type: 'stats',
+          stat: {
+            uid: mp.myUid,
+            name: mp.myName,
+            color: mp.myColor,
+            savedFish: h.savedFish,
+            quota: h.quota,
+            lostFish: h.lostFish,
+            score: h.score,
+            stars: h.stars,
+            outcome: h.outcome,
+            pingMs: null,
+          },
+        });
+      }
+    }, 400);
+    return () => window.clearInterval(timer);
+  }, [Boolean(multiplayerSession?.mesh), multiplayerSession?.matchMode, multiplayerSession?.isHost]);
 
   useEffect(() => {
     engineRef.current?.setCoinsBank(coinsBank);
@@ -286,6 +407,24 @@ export const GameView: React.FC<GameViewProps> = ({
               <Coins className="w-3.5 h-3.5" />
               {hud.totalCoins}
             </div>
+            {multiplayerSession && (() => {
+              const list = Object.values(multiplayerSession.peerInfos);
+              const directCount = list.filter((p) => p.state === 'direct').length;
+              const pings = list.map((p) => p.pingMs).filter((v): v is number => v !== null);
+              const avgPing = pings.length > 0 ? Math.round(pings.reduce((a, b) => a + b, 0) / pings.length) : null;
+              return (
+                <div
+                  title={`Room ${multiplayerSession.roomCode} (${multiplayerSession.matchMode})`}
+                  className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-mono-num font-bold text-emerald-300"
+                >
+                  <Wifi className="w-3 h-3" />
+                  <span>
+                    {directCount}/{Math.max(1, list.length)}
+                    {avgPing !== null ? ` · ${avgPing}ms` : ''}
+                  </span>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Right Quick Actions */}
@@ -376,6 +515,80 @@ export const GameView: React.FC<GameViewProps> = ({
                 Quota Met!
               </div>
             )}
+
+            {/* Live Versus Race Leaderboard Strip */}
+            {multiplayerSession && multiplayerSession.matchMode === 'versus' && (() => {
+              const rows: VersusPlayerStat[] = multiplayerSession.players
+                .map((p) => {
+                  if (p.uid === multiplayerSession.myUid) {
+                    return {
+                      uid: p.uid,
+                      name: p.name,
+                      color: p.color,
+                      savedFish: hud.savedFish,
+                      quota: hud.quota,
+                      lostFish: hud.lostFish,
+                      score: hud.score,
+                      stars: hud.stars,
+                      outcome: hud.outcome,
+                      pingMs: null,
+                    };
+                  }
+                  return (
+                    multiplayerSession.versusStats[p.uid] ?? {
+                      uid: p.uid,
+                      name: p.name,
+                      color: p.color,
+                      savedFish: p.savedFish,
+                      quota: hud.quota,
+                      lostFish: 0,
+                      score: p.score,
+                      stars: 0,
+                      outcome: p.outcome,
+                      pingMs: multiplayerSession.peerInfos[p.uid]?.pingMs ?? null,
+                    }
+                  );
+                })
+                .sort((a, b) => {
+                  if (a.outcome === 'won' && b.outcome !== 'won') return -1;
+                  if (b.outcome === 'won' && a.outcome !== 'won') return 1;
+                  if (b.savedFish !== a.savedFish) return b.savedFish - a.savedFish;
+                  return b.score - a.score;
+                });
+
+              return (
+                <div className="pointer-events-none absolute top-1.5 left-1.5 flex flex-col gap-1 z-10 max-w-[155px] sm:max-w-[185px]">
+                  {rows.map((r, i) => {
+                    const pct = Math.min(100, Math.round((r.savedFish / Math.max(1, r.quota)) * 100));
+                    return (
+                      <div
+                        key={r.uid}
+                        className="rounded-lg bg-[#041f27]/82 backdrop-blur-sm border border-white/15 px-2 py-1 text-[10px]"
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="inline-flex items-center gap-1 min-w-0 font-bold text-white">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: r.color }}
+                            />
+                            <span className="truncate">{i + 1}. {r.name}</span>
+                          </span>
+                          <span className="font-mono-num font-bold text-cyan-200 shrink-0">
+                            {r.savedFish}/{r.quota}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 h-1 rounded-full bg-white/12 overflow-hidden">
+                          <div
+                            className="h-full transition-all duration-150"
+                            style={{ width: `${pct}%`, backgroundColor: r.color }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
 
             {/* Free Play Rain Burst Button */}
             {mode === 'freeplay' && hud.outcome === 'playing' && (
@@ -527,36 +740,94 @@ export const GameView: React.FC<GameViewProps> = ({
               </div>
             </div>
 
+            {/* Versus Race Podium Standings */}
+            {multiplayerSession && multiplayerSession.matchMode === 'versus' && (
+              <div className="mt-2.5 flex flex-col gap-1 text-left">
+                {multiplayerSession.players
+                  .map((p) =>
+                    p.uid === multiplayerSession.myUid
+                      ? { uid: p.uid, name: p.name, color: p.color, savedFish: hud.savedFish, score: hud.score }
+                      : {
+                          uid: p.uid,
+                          name: p.name,
+                          color: p.color,
+                          savedFish: multiplayerSession.versusStats[p.uid]?.savedFish ?? p.savedFish,
+                          score: multiplayerSession.versusStats[p.uid]?.score ?? p.score,
+                        }
+                  )
+                  .sort((a, b) => (b.savedFish !== a.savedFish ? b.savedFish - a.savedFish : b.score - a.score))
+                  .map((row, idx) => (
+                    <div
+                      key={row.uid}
+                      className="rounded-lg bg-white/8 px-2.5 py-1 flex items-center justify-between text-[11px]"
+                    >
+                      <span className="inline-flex items-center gap-1.5 font-bold truncate">
+                        <span className="font-mono-num text-amber-300">#{idx + 1}</span>
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: row.color }}
+                        />
+                        <span className="truncate">{row.name}</span>
+                      </span>
+                      <span className="font-mono-num font-bold text-cyan-200 shrink-0">
+                        {row.savedFish} · {row.score.toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            )}
+
             <div className="mt-3.5 flex flex-col gap-2">
-              {hud.outcome === 'won' && mode === 'survival' ? (
-                <button
-                  onClick={onNextRound}
-                  className="min-h-[44px] rounded-xl bg-orange-500 text-white font-display font-bold text-sm hover:bg-orange-400 shadow-lg transition cursor-pointer"
-                >
-                  Next Wave ({hud.survivalWave + 1})
-                </button>
-              ) : hud.outcome === 'won' && hasNextRound ? (
-                <button
-                  onClick={onNextRound}
-                  className="min-h-[44px] rounded-xl bg-orange-500 text-white font-display font-bold text-sm hover:bg-orange-400 shadow-lg transition cursor-pointer"
-                >
-                  Next Level
-                </button>
-              ) : null}
-              <button
-                onClick={
-                  mode === 'survival' && hud.outcome === 'lost' ? onRestartSurvival : handleRestart
-                }
-                className="min-h-[40px] rounded-xl bg-cyan-400 text-[#052930] font-bold text-sm hover:bg-cyan-300 transition cursor-pointer"
-              >
-                {hud.outcome === 'won' ? 'Replay Level' : 'Try Again'}
-              </button>
-              <button
-                onClick={onBackToMenu}
-                className="min-h-[34px] rounded-xl text-cyan-100/80 text-xs font-medium hover:text-white transition cursor-pointer"
-              >
-                All Rounds
-              </button>
+              {multiplayerSession ? (
+                <>
+                  {multiplayerSession.isHost && hasNextRound && (
+                    <button
+                      onClick={() => multiplayerSession.onHostNextRound(hud.levelId + 1)}
+                      className="min-h-[44px] rounded-xl bg-orange-500 text-white font-display font-bold text-sm hover:bg-orange-400 shadow-lg transition cursor-pointer"
+                    >
+                      Next Round (All Players)
+                    </button>
+                  )}
+                  <button
+                    onClick={multiplayerSession.onReturnToLobby}
+                    className="min-h-[40px] rounded-xl bg-cyan-400 text-[#052930] font-bold text-sm hover:bg-cyan-300 transition cursor-pointer"
+                  >
+                    Back to Lobby
+                  </button>
+                </>
+              ) : (
+                <>
+                  {hud.outcome === 'won' && mode === 'survival' ? (
+                    <button
+                      onClick={onNextRound}
+                      className="min-h-[44px] rounded-xl bg-orange-500 text-white font-display font-bold text-sm hover:bg-orange-400 shadow-lg transition cursor-pointer"
+                    >
+                      Next Wave ({hud.survivalWave + 1})
+                    </button>
+                  ) : hud.outcome === 'won' && hasNextRound ? (
+                    <button
+                      onClick={onNextRound}
+                      className="min-h-[44px] rounded-xl bg-orange-500 text-white font-display font-bold text-sm hover:bg-orange-400 shadow-lg transition cursor-pointer"
+                    >
+                      Next Level
+                    </button>
+                  ) : null}
+                  <button
+                    onClick={
+                      mode === 'survival' && hud.outcome === 'lost' ? onRestartSurvival : handleRestart
+                    }
+                    className="min-h-[40px] rounded-xl bg-cyan-400 text-[#052930] font-bold text-sm hover:bg-cyan-300 transition cursor-pointer"
+                  >
+                    {hud.outcome === 'won' ? 'Replay Level' : 'Try Again'}
+                  </button>
+                  <button
+                    onClick={onBackToMenu}
+                    className="min-h-[34px] rounded-xl text-cyan-100/80 text-xs font-medium hover:text-white transition cursor-pointer"
+                  >
+                    All Rounds
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>

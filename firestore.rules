@@ -1,0 +1,261 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() == 4 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function isValidColor(color) {
+      return color is string && color.size() == 7 && color.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isLobbyHost(roomId) {
+      return exists(/databases/$(database)/documents/lobbies/$(roomId))
+        && get(/databases/$(database)/documents/lobbies/$(roomId)).data.hostId == request.auth.uid;
+    }
+
+    function isLobbyPublic(roomId) {
+      return exists(/databases/$(database)/documents/lobbies/$(roomId))
+        && get(/databases/$(database)/documents/lobbies/$(roomId)).data.isPublic == true;
+    }
+
+    function isLobbyMember(roomId) {
+      return exists(/databases/$(database)/documents/lobbies/$(roomId)/players/$(request.auth.uid));
+    }
+
+    // --- Validation Blueprints ---
+    function isValidLobby(data) {
+      return data.keys().hasAll([
+          'roomCode', 'name', 'hostId', 'hostName', 'matchMode', 'roundId',
+          'status', 'maxPlayers', 'playerCount', 'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomCode', 'name', 'hostId', 'hostName', 'matchMode', 'roundId',
+          'status', 'maxPlayers', 'playerCount', 'isPublic', 'createdAt', 'updatedAt', 'startedAt'
+        ])
+        && isValidRoomCode(data.roomCode)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 36
+        && data.hostId is string && data.hostId.size() >= 1 && data.hostId.size() <= 128
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 24
+        && data.matchMode in ['team', 'versus']
+        && data.roundId is int && data.roundId >= 1 && data.roundId <= 10
+        && data.status in ['waiting', 'playing', 'finished']
+        && data.maxPlayers is int && data.maxPlayers == 4
+        && data.playerCount is int && data.playerCount >= 1 && data.playerCount <= 4
+        && data.isPublic is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('startedAt' in data) || data.startedAt == null || data.startedAt is timestamp);
+    }
+
+    function isValidPlayer(data) {
+      return data.keys().hasAll([
+          'uid', 'lobbyId', 'name', 'color', 'role', 'team',
+          'ready', 'savedFish', 'score', 'outcome', 'joinedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'lobbyId', 'name', 'color', 'role', 'team',
+          'ready', 'savedFish', 'score', 'outcome', 'joinedAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && isValidRoomCode(data.lobbyId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 20
+        && isValidColor(data.color)
+        && data.role in ['host', 'guest']
+        && data.team in ['gold', 'cyan']
+        && data.ready is bool
+        && data.savedFish is int && data.savedFish >= 0 && data.savedFish <= 500
+        && data.score is int && data.score >= 0 && data.score <= 10000000
+        && data.outcome in ['playing', 'won', 'lost']
+        && data.joinedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSignal(data) {
+      return data.keys().hasAll(['lobbyId', 'fromUid', 'toUid', 'type', 'createdAt'])
+        && data.keys().hasOnly([
+          'lobbyId', 'fromUid', 'toUid', 'type', 'sdp', 'sdpType',
+          'candidate', 'sdpMid', 'sdpMLineIndex', 'createdAt'
+        ])
+        && isValidRoomCode(data.lobbyId)
+        && isValidId(data.fromUid)
+        && isValidId(data.toUid)
+        && data.type in ['offer', 'answer', 'ice']
+        && (!('sdp' in data) || (data.sdp is string && data.sdp.size() <= 12000))
+        && (!('sdpType' in data) || data.sdpType in ['offer', 'answer'])
+        && (!('candidate' in data) || (data.candidate is string && data.candidate.size() <= 2048))
+        && (!('sdpMid' in data) || data.sdpMid == null || (data.sdpMid is string && data.sdpMid.size() <= 64))
+        && (!('sdpMLineIndex' in data) || data.sdpMLineIndex == null || (data.sdpMLineIndex is int && data.sdpMLineIndex >= 0 && data.sdpMLineIndex <= 16))
+        && data.createdAt is timestamp;
+    }
+
+    // --- Lobbies (Global Discovery + Host Control) ---
+    match /lobbies/{roomId} {
+      allow get: if isSignedIn() && isValidRoomCode(roomId)
+        && (existing().isPublic == true || existing().hostId == request.auth.uid || isLobbyMember(roomId));
+
+      allow list: if isSignedIn() && existing().isPublic == true;
+
+      allow create: if isVerified()
+        && isValidRoomCode(roomId)
+        && isValidLobby(incoming())
+        && incoming().roomCode == roomId
+        && incoming().hostId == request.auth.uid
+        && incoming().status == 'waiting'
+        && incoming().playerCount == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidRoomCode(roomId)
+        && isValidLobby(incoming())
+        && incoming().roomCode == existing().roomCode
+        && incoming().hostId == existing().hostId
+        && incoming().maxPlayers == existing().maxPlayers
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Host manages lobby settings, start, finish, rematch
+          (
+            existing().hostId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'matchMode', 'roundId', 'status', 'playerCount', 'isPublic', 'updatedAt', 'startedAt'
+            ])
+          )
+          // Action 2: Guest joins atomically (creates own player seat + increments count by 1)
+          || (
+            existing().status == 'waiting'
+            && existing().playerCount < 4
+            && incoming().playerCount == existing().playerCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['playerCount', 'updatedAt'])
+            && !exists(/databases/$(database)/documents/lobbies/$(roomId)/players/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/lobbies/$(roomId)/players/$(request.auth.uid))
+          )
+          // Action 3: Leaving member decrements count atomically with deleting own seat
+          || (
+            existing().playerCount > 1
+            && incoming().playerCount == existing().playerCount - 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['playerCount', 'updatedAt'])
+            && exists(/databases/$(database)/documents/lobbies/$(roomId)/players/$(request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/lobbies/$(roomId)/players/$(request.auth.uid))
+          )
+        );
+
+      allow delete: if isVerified()
+        && isValidRoomCode(roomId)
+        && existing().hostId == request.auth.uid;
+
+      // --- Players Subcollection (Max 4 Seats) ---
+      match /players/{playerId} {
+        allow get: if isSignedIn() && isValidRoomCode(roomId) && isValidId(playerId)
+          && (isLobbyPublic(roomId) || isLobbyMember(roomId));
+
+        allow list: if isSignedIn() && (isLobbyPublic(roomId) || isLobbyMember(roomId));
+
+        allow create: if isVerified()
+          && isValidRoomCode(roomId)
+          && isValidId(playerId)
+          && playerId == request.auth.uid
+          && isValidPlayer(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().lobbyId == roomId
+          && incoming().joinedAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/lobbies/$(roomId))
+          && (
+            (
+              incoming().role == 'host'
+              && getAfter(/databases/$(database)/documents/lobbies/$(roomId)).data.hostId == request.auth.uid
+            )
+            || (
+              incoming().role == 'guest'
+              && exists(/databases/$(database)/documents/lobbies/$(roomId))
+              && get(/databases/$(database)/documents/lobbies/$(roomId)).data.status == 'waiting'
+              && get(/databases/$(database)/documents/lobbies/$(roomId)).data.playerCount < 4
+              && getAfter(/databases/$(database)/documents/lobbies/$(roomId)).data.playerCount == get(/databases/$(database)/documents/lobbies/$(roomId)).data.playerCount + 1
+            )
+          );
+
+        allow update: if isVerified()
+          && isValidRoomCode(roomId)
+          && isValidId(playerId)
+          && isValidPlayer(incoming())
+          && incoming().uid == existing().uid
+          && incoming().lobbyId == existing().lobbyId
+          && incoming().role == existing().role
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              playerId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'name', 'color', 'team', 'ready', 'savedFish', 'score', 'outcome', 'updatedAt'
+              ])
+            )
+            || (
+              isLobbyHost(roomId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'team', 'ready', 'savedFish', 'score', 'outcome', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerified()
+          && isValidRoomCode(roomId)
+          && isValidId(playerId)
+          && (playerId == request.auth.uid || isLobbyHost(roomId));
+      }
+
+      // --- Directed WebRTC Signaling Subcollection ---
+      match /signals/{signalId} {
+        allow get: if isSignedIn() && isValidRoomCode(roomId) && isValidId(signalId)
+          && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
+
+        allow list: if isSignedIn() && existing().toUid == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidRoomCode(roomId)
+          && isValidId(signalId)
+          && isValidSignal(incoming())
+          && incoming().lobbyId == roomId
+          && incoming().fromUid == request.auth.uid
+          && incoming().toUid != request.auth.uid
+          && incoming().createdAt == request.time
+          && isLobbyMember(roomId)
+          && exists(/databases/$(database)/documents/lobbies/$(roomId)/players/$(incoming().toUid));
+
+        allow delete: if isVerified()
+          && isValidRoomCode(roomId)
+          && isValidId(signalId)
+          && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
+      }
+    }
+  }
+}
