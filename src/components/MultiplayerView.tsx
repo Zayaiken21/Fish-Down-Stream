@@ -31,7 +31,7 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 h-dvh w-full overflow-hidden bg-[#052930] text-white flex flex-col select-none">
+    <div className="app-viewport bg-[#052930] text-white select-none">
       <header className="pt-safe pl-safe pr-safe shrink-0 z-10 bg-[#041f27]/95 border-b border-cyan-300/15 backdrop-blur-md">
         <div className="max-w-4xl mx-auto px-3 sm:px-5 h-10 sm:h-11 flex items-center justify-between">
           <button

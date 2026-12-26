@@ -234,7 +234,7 @@ export const GameView: React.FC<GameViewProps> = ({
   return (
     <div
       ref={rootRef}
-      className={`fixed inset-0 h-dvh w-full flex flex-col text-white overflow-hidden select-none ${BIOME_BACKDROP[level.biome]}`}
+      className={`app-viewport text-white ${BIOME_BACKDROP[level.biome]}`}
     >
       {/* Ultra-compact Top HUD — shrinks seamlessly when phone is turned sideways */}
       <header className="pt-safe pl-safe pr-safe shrink-0 z-20 bg-[#041f27]/88 border-b border-cyan-300/18 backdrop-blur-md">

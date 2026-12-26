@@ -69,34 +69,34 @@ const BIOME_PALETTE: Record<
   }
 > = {
   tropical: {
-    rockBase: [58, 79, 88],
-    rockShade: [37, 53, 60],
-    dirtBase: [168, 121, 78],
-    dirtTop: [76, 175, 92],
-    oceanTop: 'rgba(14, 165, 194, 0.72)',
-    oceanBottom: 'rgba(6, 78, 99, 0.96)',
-    waterCore: 'rgba(56, 224, 250, 0.88)',
-    waterEdge: 'rgba(14, 165, 233, 0.42)',
+    rockBase: [66, 94, 108],
+    rockShade: [38, 62, 74],
+    dirtBase: [198, 134, 72],
+    dirtTop: [62, 208, 92],
+    oceanTop: 'rgba(10, 204, 232, 0.72)',
+    oceanBottom: 'rgba(4, 96, 128, 0.94)',
+    waterCore: 'rgba(34, 234, 255, 0.9)',
+    waterEdge: 'rgba(14, 184, 245, 0.46)',
   },
   canyon: {
-    rockBase: [86, 62, 54],
-    rockShade: [54, 37, 32],
-    dirtBase: [204, 122, 68],
-    dirtTop: [232, 168, 96],
-    oceanTop: 'rgba(20, 148, 178, 0.72)',
-    oceanBottom: 'rgba(12, 62, 82, 0.96)',
-    waterCore: 'rgba(52, 211, 240, 0.88)',
-    waterEdge: 'rgba(14, 148, 210, 0.42)',
+    rockBase: [122, 68, 52],
+    rockShade: [76, 40, 32],
+    dirtBase: [232, 122, 54],
+    dirtTop: [252, 182, 82],
+    oceanTop: 'rgba(16, 190, 214, 0.74)',
+    oceanBottom: 'rgba(8, 76, 104, 0.94)',
+    waterCore: 'rgba(46, 226, 252, 0.9)',
+    waterEdge: 'rgba(14, 174, 230, 0.46)',
   },
   arctic: {
-    rockBase: [50, 68, 92],
-    rockShade: [30, 44, 62],
-    dirtBase: [195, 220, 238],
-    dirtTop: [240, 250, 255],
-    oceanTop: 'rgba(16, 138, 178, 0.72)',
-    oceanBottom: 'rgba(8, 42, 68, 0.97)',
-    waterCore: 'rgba(103, 232, 249, 0.88)',
-    waterEdge: 'rgba(34, 211, 238, 0.42)',
+    rockBase: [56, 86, 128],
+    rockShade: [32, 52, 84],
+    dirtBase: [186, 228, 252],
+    dirtTop: [244, 252, 255],
+    oceanTop: 'rgba(20, 176, 224, 0.74)',
+    oceanBottom: 'rgba(8, 54, 96, 0.95)',
+    waterCore: 'rgba(110, 242, 255, 0.9)',
+    waterEdge: 'rgba(44, 216, 252, 0.46)',
   },
 };
 
@@ -2035,15 +2035,19 @@ export class DownstreamEngine {
               r = pal.dirtTop[0] + blade + micro * 0.6 + light * 0.4;
               g = pal.dirtTop[1] + blade * 1.2 + micro * 0.8 + light * 0.65;
               b = pal.dirtTop[2] + light * 0.3;
-              // Sunlit wildflower specks along lush grass tops
-              if (isTopLip && (px * 29 + py * 7) % 53 === 0) {
+              // Vivid tropical wildflowers (golden, hibiscus pink, bright coral) along grass tops
+              if (isTopLip && (px * 29 + py * 7) % 41 === 0) {
                 r = 254;
                 g = 240;
-                b = 138;
-              } else if (isTopLip && (px * 19 + py * 13) % 71 === 0) {
-                r = 251;
-                g = 146;
-                b = 160;
+                b = 68;
+              } else if (isTopLip && (px * 19 + py * 13) % 53 === 0) {
+                r = 255;
+                g = 110;
+                b = 152;
+              } else if (isTopLip && (px * 11 + py * 23) % 67 === 0) {
+                r = 255;
+                g = 166;
+                b = 62;
               }
             } else if (biome === 'arctic') {
               r = 234 + grain * 0.4 + (isTopLip ? 16 : 0);
@@ -2121,10 +2125,10 @@ export class DownstreamEngine {
       );
       ctx.fillStyle =
         this.level.biome === 'tropical'
-          ? 'rgba(6, 40, 52, 0.12)'
+          ? 'rgba(12, 118, 148, 0.04)'
           : this.level.biome === 'canyon'
-            ? 'rgba(42, 20, 12, 0.16)'
-            : 'rgba(6, 18, 36, 0.2)';
+            ? 'rgba(255, 148, 66, 0.06)'
+            : 'rgba(56, 189, 248, 0.06)';
       ctx.fillRect(0, 0, WORLD_W, WORLD_H);
     } else {
       const grad = ctx.createLinearGradient(0, 0, 0, WORLD_H);
@@ -3224,24 +3228,42 @@ export class DownstreamEngine {
     }
     ctx.stroke();
 
-    // Subtle swaying underwater kelp silhouettes for deep diorama grounding
+    // Vivid colorful swaying underwater kelp, coral branches & anemones!
     ctx.save();
-    for (let i = 0; i < 11; i++) {
-      const kx = 48 + i * 92;
-      const kh = 28 + (i % 3) * 14;
-      const sway = Math.sin(this.elapsed * 2 + i * 0.9) * 8;
-      ctx.strokeStyle =
-        this.level.biome === 'arctic'
-          ? 'rgba(125, 211, 252, 0.2)'
-          : this.level.biome === 'canyon'
-            ? 'rgba(251, 146, 60, 0.16)'
-            : 'rgba(16, 185, 129, 0.26)';
-      ctx.lineWidth = 4.5;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(kx, WORLD_H + 4);
-      ctx.quadraticCurveTo(kx + sway, WORLD_H - kh * 0.5, kx - sway * 0.5, WORLD_H - kh);
-      ctx.stroke();
+    for (let i = 0; i < 14; i++) {
+      const kx = 32 + i * 74;
+      const kh = 26 + (i % 3) * 14;
+      const sway = Math.sin(this.elapsed * 2.2 + i * 0.9) * 8;
+      if (i % 3 === 0) {
+        // Coral fan cluster
+        ctx.strokeStyle =
+          this.level.biome === 'arctic'
+            ? 'rgba(192, 132, 252, 0.45)'
+            : this.level.biome === 'canyon'
+              ? 'rgba(251, 146, 60, 0.48)'
+              : 'rgba(251, 113, 133, 0.5)';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        for (let b = -1; b <= 1; b++) {
+          ctx.beginPath();
+          ctx.moveTo(kx, WORLD_H + 2);
+          ctx.quadraticCurveTo(kx + b * 8, WORLD_H - kh * 0.45, kx + b * 14 + sway * 0.3, WORLD_H - kh * 0.72);
+          ctx.stroke();
+        }
+      } else {
+        ctx.strokeStyle =
+          this.level.biome === 'arctic'
+            ? 'rgba(103, 232, 249, 0.36)'
+            : this.level.biome === 'canyon'
+              ? 'rgba(250, 204, 21, 0.32)'
+              : 'rgba(52, 211, 153, 0.42)';
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(kx, WORLD_H + 4);
+        ctx.quadraticCurveTo(kx + sway, WORLD_H - kh * 0.5, kx - sway * 0.4, WORLD_H - kh);
+        ctx.stroke();
+      }
     }
     ctx.restore();
 

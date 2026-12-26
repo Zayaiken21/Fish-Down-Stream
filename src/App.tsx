@@ -206,7 +206,7 @@ export function App() {
     ];
 
     return (
-      <div className="fixed inset-0 h-dvh w-full overflow-hidden bg-[#052930] text-white flex flex-col select-none">
+      <div className="app-viewport bg-[#052930] text-white select-none">
         <header className="pt-safe pl-safe pr-safe shrink-0 z-20 bg-[#041f27]/95 border-b border-cyan-300/15 backdrop-blur-md">
           <div className="max-w-6xl mx-auto px-2.5 sm:px-4 h-10 sm:h-11 flex items-center justify-between gap-2">
             <button
@@ -357,7 +357,7 @@ export function App() {
     )?.id ?? 1;
 
   return (
-    <div className="fixed inset-0 h-dvh w-full overflow-hidden bg-[#052930] text-white flex flex-col select-none">
+    <div className="app-viewport bg-[#052930] text-white select-none">
       {/* Live 60 FPS animated lagoon with 3-plane blended fish, moving ocean bands, waterfalls & god-rays */}
       <TitleBackdropCanvas />
 
