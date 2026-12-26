@@ -1,5 +1,4 @@
-import React, { useEffect, useState } from 'react';
-import type { User } from 'firebase/auth';
+import React, { useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -7,17 +6,14 @@ import {
   Crown,
   Globe,
   Lock,
-  LogOut,
   Play,
   Radio,
-  RefreshCw,
-  ShieldCheck,
   Swords,
   Users,
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import { signInWithGoogle, signOutUser } from '../game/firebase';
+import { loadSavedNickname, saveNickname } from '../game/firebase';
 import { LEVELS } from '../game/levels';
 import {
   createHostedLobby,
@@ -35,8 +31,7 @@ import type {
 } from '../game/types';
 
 interface MultiplayerViewProps {
-  user: User | null;
-  authReady: boolean;
+  myUid: string;
   publicLobbies: LobbyDoc[];
   activeLobby: LobbyDoc | null;
   players: LobbyPlayerDoc[];
@@ -67,8 +62,7 @@ function linkQualityLabel(info?: PeerLinkInfo): { text: string; tone: string } {
 }
 
 export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
-  user,
-  authReady,
+  myUid,
   publicLobbies,
   activeLobby,
   players,
@@ -80,9 +74,7 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
   onHostLaunchMatch,
   onBack,
 }) => {
-  const [nickname, setNickname] = useState(
-    () => (user?.displayName ?? 'Captain').split(' ')[0].slice(0, 18) || 'Captain'
-  );
+  const [nickname, setNickname] = useState<string>(() => loadSavedNickname());
   const [lobbyName, setLobbyName] = useState('');
   const [matchMode, setMatchMode] = useState<MatchMode>('team');
   const [roundId, setRoundId] = useState<number>(1);
@@ -93,37 +85,27 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
   const [localError, setLocalError] = useState<string | null>(null);
   const [mobileTab, setMobileTab] = useState<'browse' | 'host'>('browse');
 
-  useEffect(() => {
-    if (user?.displayName && nickname === 'Captain') {
-      setNickname(user.displayName.split(' ')[0].slice(0, 18) || 'Captain');
-    }
-  }, [user?.displayName]);
-
   const activeError = localError || lobbyError;
   const clearErr = () => {
     setLocalError(null);
     onClearError();
   };
 
-  const handleSignIn = async () => {
-    clearErr();
-    setBusy(true);
-    try {
-      await signInWithGoogle();
-    } catch (e) {
-      setLocalError(e instanceof Error ? e.message : 'Sign-in was canceled.');
-    } finally {
-      setBusy(false);
-    }
+  const handleNicknameChange = (val: string) => {
+    const next = val.slice(0, 18);
+    setNickname(next);
+    saveNickname(next);
   };
 
   const handleCreateLobby = async () => {
     clearErr();
     setBusy(true);
     try {
+      const cleanName = nickname.trim() || 'Captain';
+      saveNickname(cleanName);
       const code = await createHostedLobby({
-        lobbyName: lobbyName.trim() || `${nickname}'s Stream`,
-        hostName: nickname,
+        lobbyName: lobbyName.trim() || `${cleanName}'s Stream`,
+        hostName: cleanName,
         matchMode,
         roundId,
         isPublic,
@@ -140,7 +122,9 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
     clearErr();
     setBusy(true);
     try {
-      const joined = await joinHostedLobby(code, nickname);
+      const cleanName = nickname.trim() || 'Angler';
+      saveNickname(cleanName);
+      const joined = await joinHostedLobby(code, cleanName);
       onEnterLobby(joined);
     } catch (e) {
       setLocalError(e instanceof Error ? e.message : 'Could not join lobby.');
@@ -150,10 +134,10 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
   };
 
   const handleLeave = async () => {
-    if (!activeLobby || !user) return;
+    if (!activeLobby) return;
     setBusy(true);
     try {
-      await leaveHostedLobby(activeLobby.roomCode, activeLobby.hostId === user.uid);
+      await leaveHostedLobby(activeLobby.roomCode, activeLobby.hostId === myUid);
     } catch {
       // ignore
     } finally {
@@ -169,8 +153,8 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
     setTimeout(() => setCopied(false), 1800);
   };
 
-  const isHost = Boolean(activeLobby && user && activeLobby.hostId === user.uid);
-  const mySeat = players.find((p) => p.uid === user?.uid);
+  const isHost = Boolean(activeLobby && activeLobby.hostId === myUid);
+  const mySeat = players.find((p) => p.uid === myUid);
   const seats = [0, 1, 2, 3].map((idx) => players[idx] ?? null);
 
   return (
@@ -191,20 +175,8 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
             <span>{activeLobby ? `Room ${activeLobby.roomCode}` : 'Online Lobbies'}</span>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {user && (
-              <button
-                onClick={() => {
-                  if (activeLobby) void handleLeave();
-                  void signOutUser();
-                }}
-                title="Sign out"
-                className="min-h-[32px] px-2 rounded-lg bg-white/8 hover:bg-white/15 text-[11px] font-semibold text-cyan-100 inline-flex items-center gap-1 cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Sign out</span>
-              </button>
-            )}
+          <div className="text-[10px] font-mono-num font-bold text-emerald-300 shrink-0">
+            4 Max · P2P
           </div>
         </div>
       </header>
@@ -222,36 +194,8 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
           </div>
         )}
 
-        {/* 1. AUTH GATE */}
-        {!authReady ? (
-          <div className="flex-1 flex items-center justify-center">
-            <RefreshCw className="w-6 h-6 text-cyan-300 animate-spin" />
-          </div>
-        ) : !user ? (
-          <div className="flex-1 flex items-center justify-center">
-            <div className="w-full max-w-sm rounded-2xl bg-[#083842]/95 border border-cyan-300/25 p-5 sm:p-6 text-center shadow-2xl">
-              <div className="w-12 h-12 mx-auto rounded-2xl bg-cyan-400/15 border border-cyan-300/30 flex items-center justify-center text-cyan-300">
-                <Globe className="w-6 h-6" />
-              </div>
-              <h1 className="mt-3 font-display text-xl sm:text-2xl font-extrabold">
-                Global P2P Lobbies
-              </h1>
-              <p className="mt-1.5 text-xs sm:text-sm text-cyan-100/80 leading-snug">
-                Host up to 4 players anywhere in the world for Team Co-op or Versus Races over direct peer-to-peer links.
-              </p>
-
-              <button
-                onClick={handleSignIn}
-                disabled={busy}
-                className="mt-5 w-full min-h-[44px] rounded-xl bg-orange-500 hover:bg-orange-400 disabled:opacity-60 text-white font-display font-bold text-sm inline-flex items-center justify-center gap-2 shadow-lg transition cursor-pointer"
-              >
-                <ShieldCheck className="w-4 h-4" />
-                {busy ? 'Connecting…' : 'Sign in with Google'}
-              </button>
-            </div>
-          </div>
-        ) : activeLobby ? (
-          /* 2. ACTIVE 4-PLAYER WAITING ROOM */
+        {activeLobby ? (
+          /* ACTIVE 4-PLAYER WAITING ROOM */
           <div className="flex-1 min-h-0 flex flex-col gap-2 sm:gap-3">
             {/* Room Banner */}
             <div className="shrink-0 rounded-2xl bg-[#083842]/95 border border-cyan-300/25 p-2.5 sm:p-3.5 flex flex-wrap items-center justify-between gap-2 shadow-lg">
@@ -284,9 +228,7 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
                 <div className="text-[11px] text-cyan-100/75 truncate flex items-center gap-2 mt-0.5">
                   <span className="font-semibold text-white">{activeLobby.name}</span>
                   <span>·</span>
-                  <span>
-                    {activeLobby.isPublic ? 'Global Listed' : 'Code Only'}
-                  </span>
+                  <span>{activeLobby.isPublic ? 'Global Listed' : 'Code Only'}</span>
                 </div>
               </div>
 
@@ -358,7 +300,7 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
                     </div>
                   );
                 }
-                const isMe = seat.uid === user.uid;
+                const isMe = seat.uid === myUid;
                 const q = isMe
                   ? { text: 'You', tone: 'text-cyan-200' }
                   : linkQualityLabel(peerInfos[seat.uid]);
@@ -411,15 +353,9 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
                             : 'text-orange-300'
                         }
                       >
-                        {activeLobby.matchMode === 'team'
-                          ? 'Shared Stream'
-                          : 'Racer'}
+                        {activeLobby.matchMode === 'team' ? 'Shared Stream' : 'Racer'}
                       </span>
-                      <span
-                        className={
-                          seat.ready ? 'text-emerald-300' : 'text-amber-300'
-                        }
-                      >
+                      <span className={seat.ready ? 'text-emerald-300' : 'text-amber-300'}>
                         {seat.ready ? 'Ready' : 'Waiting'}
                       </span>
                     </div>
@@ -476,7 +412,7 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
             </div>
           </div>
         ) : (
-          /* 3. GLOBAL LOBBY BROWSER + HOST / CODE PANEL */
+          /* GLOBAL LOBBY BROWSER + HOST / CODE PANEL (Zero Login Required!) */
           <div className="flex-1 min-h-0 flex flex-col gap-2">
             {/* Compact mobile portrait switcher so zero scrolling! */}
             <div className="sm:hidden shrink-0 grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#041f27]/90 border border-white/10">
@@ -519,6 +455,21 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
                   <span className="text-[10px] font-mono-num font-bold text-emerald-300">
                     {publicLobbies.length} Live
                   </span>
+                </div>
+
+                {/* Quick nickname bar right inside browser for instant mobile join */}
+                <div className="shrink-0 pt-2 flex items-center gap-2">
+                  <span className="text-[10px] font-medium text-cyan-100/75 shrink-0">
+                    Name
+                  </span>
+                  <input
+                    type="text"
+                    value={nickname}
+                    onChange={(e) => handleNicknameChange(e.target.value)}
+                    maxLength={18}
+                    placeholder="Your nickname"
+                    className="flex-1 min-h-[32px] px-2.5 rounded-lg bg-[#04232a] border border-white/15 text-xs text-white focus:outline-none focus:border-cyan-300"
+                  />
                 </div>
 
                 <div className="flex-1 min-h-0 overflow-y-auto py-2 flex flex-col gap-1.5">
@@ -588,7 +539,9 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
                     type="text"
                     value={joinCode}
                     onChange={(e) =>
-                      setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4))
+                      setJoinCode(
+                        e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4)
+                      )
                     }
                     placeholder="CODE"
                     className="w-24 min-h-[36px] px-2.5 rounded-lg bg-[#04232a] border border-white/15 font-mono-num tracking-[0.2em] text-xs font-bold text-amber-300 focus:outline-none focus:border-cyan-300"
@@ -615,7 +568,7 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
                     Host a Lobby
                   </h2>
                   <span className="text-[10px] font-semibold text-cyan-200/80">
-                    4 Max · P2P
+                    No Login Needed
                   </span>
                 </div>
 
@@ -659,7 +612,7 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
                     <input
                       type="text"
                       value={nickname}
-                      onChange={(e) => setNickname(e.target.value.slice(0, 18))}
+                      onChange={(e) => handleNicknameChange(e.target.value)}
                       maxLength={18}
                       className="mt-0.5 w-full min-h-[36px] px-2.5 rounded-lg bg-[#04232a] border border-white/15 text-xs text-white focus:outline-none focus:border-cyan-300"
                     />
@@ -687,7 +640,7 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
                     type="text"
                     value={lobbyName}
                     onChange={(e) => setLobbyName(e.target.value.slice(0, 32))}
-                    placeholder={`${nickname}'s Stream`}
+                    placeholder={`${nickname || 'Captain'}'s Stream`}
                     className="mt-0.5 w-full min-h-[36px] px-2.5 rounded-lg bg-[#04232a] border border-white/15 text-xs text-white focus:outline-none focus:border-cyan-300"
                   />
                 </label>

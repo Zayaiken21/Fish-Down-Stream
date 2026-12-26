@@ -16,7 +16,7 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from './firebase';
+import { db, getOrCreatePlayerId, handleFirestoreError, OperationType } from './firebase';
 import { generateRoomCode } from './multiplayer';
 import type {
   LobbyDoc,
@@ -158,7 +158,11 @@ export function subscribeLobbyPlayers(
 ): Unsubscribe {
   const code = roomCode.toUpperCase();
   const path = `lobbies/${code}/players`;
-  const q = query(collection(db, 'lobbies', code, 'players'), limit(8));
+  const q = query(
+    collection(db, 'lobbies', code, 'players'),
+    where('lobbyId', '==', code),
+    limit(8)
+  );
   return onSnapshot(
     q,
     (snap) => {
@@ -187,10 +191,8 @@ export async function createHostedLobby(opts: {
   roundId: number;
   isPublic: boolean;
 }): Promise<string> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Please sign in first to host a lobby.');
-
-  const safeHostName = sanitizeName(opts.hostName, user.displayName ?? 'Host Captain', 20);
+  const myUid = getOrCreatePlayerId();
+  const safeHostName = sanitizeName(opts.hostName, 'Captain', 20);
   const safeLobbyName = sanitizeName(opts.lobbyName, `${safeHostName}'s Stream`, 36);
   const roundId = Math.max(1, Math.min(10, Math.round(opts.roundId)));
 
@@ -204,12 +206,12 @@ export async function createHostedLobby(opts: {
 
   const batch = writeBatch(db);
   const lobbyRef = doc(db, 'lobbies', roomCode);
-  const hostSeatRef = doc(db, 'lobbies', roomCode, 'players', user.uid);
+  const hostSeatRef = doc(db, 'lobbies', roomCode, 'players', myUid);
 
   batch.set(lobbyRef, {
     roomCode,
     name: safeLobbyName,
-    hostId: user.uid,
+    hostId: myUid,
     hostName: safeHostName.slice(0, 24),
     matchMode: opts.matchMode,
     roundId,
@@ -223,7 +225,7 @@ export async function createHostedLobby(opts: {
   });
 
   batch.set(hostSeatRef, {
-    uid: user.uid,
+    uid: myUid,
     lobbyId: roomCode,
     name: safeHostName,
     color: PLAYER_COLORS[0],
@@ -246,8 +248,7 @@ export async function createHostedLobby(opts: {
 }
 
 export async function joinHostedLobby(rawCode: string, playerName: string): Promise<string> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Please sign in first to join a lobby.');
+  const myUid = getOrCreatePlayerId();
 
   const code = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (code.length !== 4) throw new Error('Enter a valid 4-character room code.');
@@ -265,13 +266,13 @@ export async function joinHostedLobby(rawCode: string, playerName: string): Prom
   }
 
   const lobby = mapLobbyDoc(lobbySnap.id, lobbySnap.data() as Record<string, unknown>);
-  const playerRef = doc(db, 'lobbies', code, 'players', user.uid);
+  const playerRef = doc(db, 'lobbies', code, 'players', myUid);
   const existingSeat = await getDoc(playerRef).catch(() => null);
 
   // Rejoin smoothly if seat already exists
   if (existingSeat && existingSeat.exists()) {
     await updateDoc(playerRef, {
-      name: sanitizeName(playerName, user.displayName ?? 'Angler', 20),
+      name: sanitizeName(playerName, 'Angler', 20),
       updatedAt: serverTimestamp(),
     }).catch(() => {});
     return code;
@@ -284,16 +285,18 @@ export async function joinHostedLobby(rawCode: string, playerName: string): Prom
     throw new Error('This lobby is full (4/4 players).');
   }
 
-  const currentPlayersSnap = await getDocs(query(collection(db, 'lobbies', code, 'players'), limit(6)));
+  const currentPlayersSnap = await getDocs(
+    query(collection(db, 'lobbies', code, 'players'), where('lobbyId', '==', code), limit(6))
+  );
   const usedColors = new Set(
     currentPlayersSnap.docs.map((d) => String((d.data() as Record<string, unknown>).color ?? ''))
   );
   const color = PLAYER_COLORS.find((c) => !usedColors.has(c)) ?? PLAYER_COLORS[currentPlayersSnap.size % 4];
-  const safeName = sanitizeName(playerName, user.displayName ?? 'Angler', 20);
+  const safeName = sanitizeName(playerName, 'Angler', 20);
 
   const batch = writeBatch(db);
   batch.set(playerRef, {
-    uid: user.uid,
+    uid: myUid,
     lobbyId: code,
     name: safeName,
     color,
@@ -320,21 +323,23 @@ export async function joinHostedLobby(rawCode: string, playerName: string): Prom
 }
 
 export async function leaveHostedLobby(roomCode: string, isHost: boolean): Promise<void> {
-  const user = auth.currentUser;
-  if (!user || !roomCode) return;
+  const myUid = getOrCreatePlayerId();
+  if (!roomCode) return;
   const code = roomCode.toUpperCase();
 
   try {
     if (isHost) {
       // Remove player seats & close lobby doc
-      const playersSnap = await getDocs(query(collection(db, 'lobbies', code, 'players'), limit(8)));
+      const playersSnap = await getDocs(
+        query(collection(db, 'lobbies', code, 'players'), where('lobbyId', '==', code), limit(8))
+      );
       const batch = writeBatch(db);
       for (const p of playersSnap.docs) batch.delete(p.ref);
       batch.delete(doc(db, 'lobbies', code));
       await batch.commit();
     } else {
       const batch = writeBatch(db);
-      batch.delete(doc(db, 'lobbies', code, 'players', user.uid));
+      batch.delete(doc(db, 'lobbies', code, 'players', myUid));
       batch.update(doc(db, 'lobbies', code), {
         playerCount: increment(-1),
         updatedAt: serverTimestamp(),
@@ -417,8 +422,7 @@ export async function updateMyLobbyPlayer(
   roomCode: string,
   patch: Partial<{ ready: boolean; savedFish: number; score: number; outcome: 'playing' | 'won' | 'lost'; name: string }>
 ): Promise<void> {
-  const user = auth.currentUser;
-  if (!user) return;
+  const myUid = getOrCreatePlayerId();
   const code = roomCode.toUpperCase();
   const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
   if (patch.ready !== undefined) payload.ready = patch.ready;
@@ -427,9 +431,9 @@ export async function updateMyLobbyPlayer(
   if (patch.score !== undefined) payload.score = Math.max(0, Math.min(10000000, Math.round(patch.score)));
   if (patch.outcome !== undefined) payload.outcome = patch.outcome;
   try {
-    await updateDoc(doc(db, 'lobbies', code, 'players', user.uid), payload);
+    await updateDoc(doc(db, 'lobbies', code, 'players', myUid), payload);
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `lobbies/${code}/players/${user.uid}`);
+    handleFirestoreError(error, OperationType.UPDATE, `lobbies/${code}/players/${myUid}`);
   }
 }
 
@@ -775,6 +779,7 @@ export class P2PMeshManager {
     const path = `lobbies/${this.roomCode}/signals`;
     const q = query(
       collection(db, 'lobbies', this.roomCode, 'signals'),
+      where('lobbyId', '==', this.roomCode),
       where('toUid', '==', this.myUid),
       limit(30)
     );

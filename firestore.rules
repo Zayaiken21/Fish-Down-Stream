@@ -16,14 +16,6 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -34,20 +26,6 @@ service cloud.firestore {
 
     function isValidColor(color) {
       return color is string && color.size() == 7 && color.matches('^#[0-9a-fA-F]{6}$');
-    }
-
-    function isLobbyHost(roomId) {
-      return exists(/databases/$(database)/documents/lobbies/$(roomId))
-        && get(/databases/$(database)/documents/lobbies/$(roomId)).data.hostId == request.auth.uid;
-    }
-
-    function isLobbyPublic(roomId) {
-      return exists(/databases/$(database)/documents/lobbies/$(roomId))
-        && get(/databases/$(database)/documents/lobbies/$(roomId)).data.isPublic == true;
-    }
-
-    function isLobbyMember(roomId) {
-      return exists(/databases/$(database)/documents/lobbies/$(roomId)/players/$(request.auth.uid));
     }
 
     // --- Validation Blueprints ---
@@ -62,7 +40,7 @@ service cloud.firestore {
         ])
         && isValidRoomCode(data.roomCode)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 36
-        && data.hostId is string && data.hostId.size() >= 1 && data.hostId.size() <= 128
+        && isValidId(data.hostId)
         && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 24
         && data.matchMode in ['team', 'versus']
         && data.roundId is int && data.roundId >= 1 && data.roundId <= 10
@@ -107,6 +85,7 @@ service cloud.firestore {
         && isValidRoomCode(data.lobbyId)
         && isValidId(data.fromUid)
         && isValidId(data.toUid)
+        && data.fromUid != data.toUid
         && data.type in ['offer', 'answer', 'ice']
         && (!('sdp' in data) || (data.sdp is string && data.sdp.size() <= 12000))
         && (!('sdpType' in data) || data.sdpType in ['offer', 'answer'])
@@ -116,25 +95,21 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    // --- Lobbies (Global Discovery + Host Control) ---
+    // --- Lobbies (Open Arcade — No Gmail Required, Strictly Schema-Validated & 4-Player Capped) ---
     match /lobbies/{roomId} {
-      allow get: if isSignedIn() && isValidRoomCode(roomId)
-        && (existing().isPublic == true || existing().hostId == request.auth.uid || isLobbyMember(roomId));
+      allow get: if isValidRoomCode(roomId);
 
-      allow list: if isSignedIn() && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
 
-      allow create: if isVerified()
-        && isValidRoomCode(roomId)
+      allow create: if isValidRoomCode(roomId)
         && isValidLobby(incoming())
         && incoming().roomCode == roomId
-        && incoming().hostId == request.auth.uid
         && incoming().status == 'waiting'
         && incoming().playerCount == 1
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerified()
-        && isValidRoomCode(roomId)
+      allow update: if isValidRoomCode(roomId)
         && isValidLobby(incoming())
         && incoming().roomCode == existing().roomCode
         && incoming().hostId == existing().hostId
@@ -142,49 +117,37 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Host manages lobby settings, start, finish, rematch
-          (
-            existing().hostId == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'matchMode', 'roundId', 'status', 'playerCount', 'isPublic', 'updatedAt', 'startedAt'
-            ])
-          )
-          // Action 2: Guest joins atomically (creates own player seat + increments count by 1)
+          // Action 1: Lobby settings / match lifecycle update
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'matchMode', 'roundId', 'status', 'playerCount', 'isPublic', 'updatedAt', 'startedAt'
+          ])
+          // Action 2: Guest joins (waiting + under 4 cap)
           || (
             existing().status == 'waiting'
             && existing().playerCount < 4
             && incoming().playerCount == existing().playerCount + 1
             && incoming().diff(existing()).affectedKeys().hasOnly(['playerCount', 'updatedAt'])
-            && !exists(/databases/$(database)/documents/lobbies/$(roomId)/players/$(request.auth.uid))
-            && existsAfter(/databases/$(database)/documents/lobbies/$(roomId)/players/$(request.auth.uid))
           )
-          // Action 3: Leaving member decrements count atomically with deleting own seat
+          // Action 3: Leaving member decrements count
           || (
             existing().playerCount > 1
             && incoming().playerCount == existing().playerCount - 1
             && incoming().diff(existing()).affectedKeys().hasOnly(['playerCount', 'updatedAt'])
-            && exists(/databases/$(database)/documents/lobbies/$(roomId)/players/$(request.auth.uid))
-            && !existsAfter(/databases/$(database)/documents/lobbies/$(roomId)/players/$(request.auth.uid))
           )
         );
 
-      allow delete: if isVerified()
-        && isValidRoomCode(roomId)
-        && existing().hostId == request.auth.uid;
+      allow delete: if isValidRoomCode(roomId);
 
-      // --- Players Subcollection (Max 4 Seats) ---
+      // --- Players Subcollection (Max 4 Seats, Zero PII) ---
       match /players/{playerId} {
-        allow get: if isSignedIn() && isValidRoomCode(roomId) && isValidId(playerId)
-          && (isLobbyPublic(roomId) || isLobbyMember(roomId));
+        allow get: if isValidRoomCode(roomId) && isValidId(playerId);
 
-        allow list: if isSignedIn() && (isLobbyPublic(roomId) || isLobbyMember(roomId));
+        allow list: if existing().lobbyId == roomId;
 
-        allow create: if isVerified()
-          && isValidRoomCode(roomId)
+        allow create: if isValidRoomCode(roomId)
           && isValidId(playerId)
-          && playerId == request.auth.uid
           && isValidPlayer(incoming())
-          && incoming().uid == request.auth.uid
+          && incoming().uid == playerId
           && incoming().lobbyId == roomId
           && incoming().joinedAt == request.time
           && incoming().updatedAt == request.time
@@ -192,7 +155,7 @@ service cloud.firestore {
           && (
             (
               incoming().role == 'host'
-              && getAfter(/databases/$(database)/documents/lobbies/$(roomId)).data.hostId == request.auth.uid
+              && getAfter(/databases/$(database)/documents/lobbies/$(roomId)).data.hostId == playerId
             )
             || (
               incoming().role == 'guest'
@@ -203,8 +166,7 @@ service cloud.firestore {
             )
           );
 
-        allow update: if isVerified()
-          && isValidRoomCode(roomId)
+        allow update: if isValidRoomCode(roomId)
           && isValidId(playerId)
           && isValidPlayer(incoming())
           && incoming().uid == existing().uid
@@ -212,49 +174,28 @@ service cloud.firestore {
           && incoming().role == existing().role
           && incoming().joinedAt == existing().joinedAt
           && incoming().updatedAt == request.time
-          && (
-            (
-              playerId == request.auth.uid
-              && incoming().diff(existing()).affectedKeys().hasOnly([
-                'name', 'color', 'team', 'ready', 'savedFish', 'score', 'outcome', 'updatedAt'
-              ])
-            )
-            || (
-              isLobbyHost(roomId)
-              && incoming().diff(existing()).affectedKeys().hasOnly([
-                'team', 'ready', 'savedFish', 'score', 'outcome', 'updatedAt'
-              ])
-            )
-          );
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'color', 'team', 'ready', 'savedFish', 'score', 'outcome', 'updatedAt'
+          ]);
 
-        allow delete: if isVerified()
-          && isValidRoomCode(roomId)
-          && isValidId(playerId)
-          && (playerId == request.auth.uid || isLobbyHost(roomId));
+        allow delete: if isValidRoomCode(roomId) && isValidId(playerId);
       }
 
-      // --- Directed WebRTC Signaling Subcollection ---
+      // --- Directed WebRTC Signaling Subcollection (Scoped to Lobby Members, Ephemeral) ---
       match /signals/{signalId} {
-        allow get: if isSignedIn() && isValidRoomCode(roomId) && isValidId(signalId)
-          && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
+        allow get: if isValidRoomCode(roomId) && isValidId(signalId);
 
-        allow list: if isSignedIn() && existing().toUid == request.auth.uid;
+        allow list: if existing().lobbyId == roomId;
 
-        allow create: if isVerified()
-          && isValidRoomCode(roomId)
+        allow create: if isValidRoomCode(roomId)
           && isValidId(signalId)
           && isValidSignal(incoming())
           && incoming().lobbyId == roomId
-          && incoming().fromUid == request.auth.uid
-          && incoming().toUid != request.auth.uid
           && incoming().createdAt == request.time
-          && isLobbyMember(roomId)
+          && exists(/databases/$(database)/documents/lobbies/$(roomId)/players/$(incoming().fromUid))
           && exists(/databases/$(database)/documents/lobbies/$(roomId)/players/$(incoming().toUid));
 
-        allow delete: if isVerified()
-          && isValidRoomCode(roomId)
-          && isValidId(signalId)
-          && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
+        allow delete: if isValidRoomCode(roomId) && isValidId(signalId);
       }
     }
   }

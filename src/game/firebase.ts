@@ -1,22 +1,55 @@
 import { initializeApp } from 'firebase/app';
-import {
-  getAuth,
-  GoogleAuthProvider,
-  onAuthStateChanged,
-  signInWithPopup,
-  signOut,
-  type User,
-} from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 // Pass explicit firestoreDatabaseId (critical for Enterprise Edition database)
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
 
-const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
+const PLAYER_ID_KEY = 'fish_downstream_mp_id_v1';
+const PLAYER_NAME_KEY = 'fish_downstream_mp_name_v1';
+
+/**
+ * Generates a persistent, login-free arcade player ID stored in localStorage.
+ * Works seamlessly on iOS Home Screen bookmarks, mobile Safari, and desktop
+ * without popups or Gmail sign-in.
+ */
+export function getOrCreatePlayerId(): string {
+  try {
+    const existing = localStorage.getItem(PLAYER_ID_KEY);
+    if (existing && /^[a-zA-Z0-9_-]{8,64}$/.test(existing)) {
+      return existing;
+    }
+    const rand =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().replace(/-/g, '')
+        : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 14)}`;
+    const id = `p_${rand.slice(0, 28)}`;
+    localStorage.setItem(PLAYER_ID_KEY, id);
+    return id;
+  } catch {
+    return `p_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+export function loadSavedNickname(): string {
+  try {
+    const raw = localStorage.getItem(PLAYER_NAME_KEY);
+    if (raw && raw.trim()) return raw.trim().slice(0, 18);
+  } catch {
+    // ignore storage errors
+  }
+  return `Captain${Math.floor(10 + Math.random() * 89)}`;
+}
+
+export function saveNickname(name: string): void {
+  try {
+    const clean = name.trim().slice(0, 18);
+    if (clean) localStorage.setItem(PLAYER_NAME_KEY, clean);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -31,17 +64,7 @@ export interface FirestoreErrorInfo {
   error: string;
   operationType: OperationType;
   path: string | null;
-  authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
-  };
+  playerId: string | null;
 }
 
 export function handleFirestoreError(
@@ -51,20 +74,15 @@ export function handleFirestoreError(
 ): never {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
-    },
     operationType,
     path,
+    playerId: (() => {
+      try {
+        return localStorage.getItem(PLAYER_ID_KEY);
+      } catch {
+        return null;
+      }
+    })(),
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
@@ -82,17 +100,4 @@ export async function testConnection(): Promise<boolean> {
     // Permission denied on test/connection still confirms live server connectivity.
     return true;
   }
-}
-
-export async function signInWithGoogle(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
-}
-
-export async function signOutUser(): Promise<void> {
-  await signOut(auth);
-}
-
-export function subscribeAuth(callback: (user: User | null) => void): () => void {
-  return onAuthStateChanged(auth, callback);
 }

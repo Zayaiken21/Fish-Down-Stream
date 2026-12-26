@@ -14,14 +14,13 @@ import {
 import biomeTropicalImg from './assets/images/biome_tropical_sky_1798319770590.jpg';
 import biomeCanyonImg from './assets/images/biome_canyon_sky_1798319771499.jpg';
 import biomeArcticImg from './assets/images/biome_arctic_sky_1798319771677.jpg';
-import type { User } from 'firebase/auth';
 import { GameView, type MultiplayerGameSession } from './components/GameView';
 import { MultiplayerView } from './components/MultiplayerView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { TitleBackdropCanvas } from './components/TitleBackdropCanvas';
 import { sound } from './game/audio';
-import { subscribeAuth, testConnection } from './game/firebase';
+import { getOrCreatePlayerId, testConnection } from './game/firebase';
 import { createSurvivalLevel, getLevelById, LEVELS } from './game/levels';
 import {
   hostReturnToLobby,
@@ -57,9 +56,8 @@ export function App() {
   const [activeRoundId, setActiveRoundId] = useState<number>(1);
   const [survivalWave, setSurvivalWave] = useState<number>(1);
 
-  // Firebase Auth & Global P2P Multiplayer State
-  const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
+  // Instant login-free Global P2P Multiplayer State
+  const myUid = useMemo(() => getOrCreatePlayerId(), []);
   const [publicLobbies, setPublicLobbies] = useState<LobbyDoc[]>([]);
   const [activeRoomCode, setActiveRoomCode] = useState<string | null>(null);
   const [activeLobby, setActiveLobby] = useState<LobbyDoc | null>(null);
@@ -196,29 +194,25 @@ export function App() {
     }
   };
 
-  // Startup Firebase connectivity check & auth listener
+  // Startup Firebase connectivity check
   useEffect(() => {
     void testConnection();
-    return subscribeAuth((u) => {
-      setUser(u);
-      setAuthReady(true);
-    });
   }, []);
 
-  // Subscribe to global public lobbies while browsing Multiplayer screen
+  // Subscribe to global public lobbies while browsing Multiplayer screen (no login needed!)
   useEffect(() => {
-    if (!authReady || !user || screen !== 'MULTIPLAYER' || activeRoomCode) {
+    if (screen !== 'MULTIPLAYER' || activeRoomCode) {
       return;
     }
     return subscribePublicLobbies(
       (list) => setPublicLobbies(list),
       (err) => setLobbyError(err.message)
     );
-  }, [authReady, user, screen, activeRoomCode]);
+  }, [screen, activeRoomCode]);
 
   // Subscribe to active lobby + players seat list
   useEffect(() => {
-    if (!authReady || !user || !activeRoomCode) {
+    if (!activeRoomCode) {
       setActiveLobby(null);
       setLobbyPlayers([]);
       return;
@@ -237,12 +231,12 @@ export function App() {
         }
         setActiveLobby(doc);
         // Guests auto-launch when Host starts the match
-        if (doc.status === 'playing' && doc.hostId !== user.uid) {
+        if (doc.status === 'playing' && doc.hostId !== myUid) {
           setMode('adventure');
           setActiveRoundId(doc.roundId);
           setInMultiplayerMatch(true);
           setScreen('PLAYING');
-        } else if (doc.status === 'waiting' && doc.hostId !== user.uid && inMultiplayerMatch) {
+        } else if (doc.status === 'waiting' && doc.hostId !== myUid && inMultiplayerMatch) {
           setInMultiplayerMatch(false);
           setScreen('MULTIPLAYER');
         }
@@ -262,11 +256,11 @@ export function App() {
       unsubLobby();
       unsubPlayers();
     };
-  }, [authReady, user, activeRoomCode, inMultiplayerMatch]);
+  }, [myUid, activeRoomCode, inMultiplayerMatch]);
 
   // Maintain persistent full-mesh WebRTC P2P connections across lobby & match
   useEffect(() => {
-    if (!user || !activeRoomCode || !activeLobby) {
+    if (!activeRoomCode || !activeLobby) {
       if (meshRef.current) {
         meshRef.current.destroy();
         meshRef.current = null;
@@ -277,10 +271,10 @@ export function App() {
       return;
     }
 
-    const isHost = activeLobby.hostId === user.uid;
+    const isHost = activeLobby.hostId === myUid;
     if (!meshRef.current || meshRef.current.roomCode !== activeRoomCode) {
       meshRef.current?.destroy();
-      meshRef.current = new P2PMeshManager(activeRoomCode, user.uid, isHost, {
+      meshRef.current = new P2PMeshManager(activeRoomCode, myUid, isHost, {
         onPeersChange: (infos) => setPeerInfos(infos),
         onCommand: (cmd) => {
           const sender = lobbyPlayersRef.current.find((p) => p.uid === cmd.playerId);
@@ -315,7 +309,7 @@ export function App() {
     }
 
     meshRef.current.syncMemberUids(lobbyPlayers.map((p) => p.uid));
-  }, [user, activeRoomCode, activeLobby?.hostId, lobbyPlayers.map((p) => p.uid).join(',')]);
+  }, [myUid, activeRoomCode, activeLobby?.hostId, lobbyPlayers.map((p) => p.uid).join(',')]);
 
   // Clean up mesh on unmount
   useEffect(() => {
@@ -345,22 +339,22 @@ export function App() {
   );
 
   const handleReturnToLobby = useCallback(() => {
-    if (activeLobby && user && activeLobby.hostId === user.uid) {
+    if (activeLobby && activeLobby.hostId === myUid) {
       meshRef.current?.broadcastGame({ type: 'match-lobby', roundId: activeLobby.roundId });
       void hostReturnToLobby(activeLobby.roomCode, activeLobby.roundId);
     }
     setInMultiplayerMatch(false);
     setScreen('MULTIPLAYER');
-  }, [activeLobby, user]);
+  }, [activeLobby, myUid]);
 
   const handleHostNextRound = useCallback(
     (roundId: number) => {
-      if (!activeLobby || !user || activeLobby.hostId !== user.uid) return;
+      if (!activeLobby || activeLobby.hostId !== myUid) return;
       void hostStartLobbyMatch(activeLobby.roomCode, lobbyPlayers, roundId).then(() => {
         handleHostLaunchMatch(roundId, activeLobby.matchMode);
       });
     },
-    [activeLobby, user, lobbyPlayers, handleHostLaunchMatch]
+    [activeLobby, myUid, lobbyPlayers, handleHostLaunchMatch]
   );
 
   const handleLeaveLobby = useCallback(() => {
@@ -376,14 +370,14 @@ export function App() {
   }, []);
 
   const multiplayerSession: MultiplayerGameSession | null = useMemo(() => {
-    if (!inMultiplayerMatch || !activeLobby || !user) return null;
-    const mySeat = lobbyPlayers.find((p) => p.uid === user.uid);
+    if (!inMultiplayerMatch || !activeLobby) return null;
+    const mySeat = lobbyPlayers.find((p) => p.uid === myUid);
     return {
       roomCode: activeLobby.roomCode,
       matchMode: activeLobby.matchMode,
-      isHost: activeLobby.hostId === user.uid,
-      myUid: user.uid,
-      myName: mySeat?.name ?? user.displayName ?? 'Player',
+      isHost: activeLobby.hostId === myUid,
+      myUid,
+      myName: mySeat?.name ?? 'Player',
       myColor: mySeat?.color ?? '#f97316',
       players: lobbyPlayers,
       peerInfos,
@@ -398,7 +392,7 @@ export function App() {
   }, [
     inMultiplayerMatch,
     activeLobby,
-    user,
+    myUid,
     lobbyPlayers,
     peerInfos,
     versusStats,
@@ -454,8 +448,7 @@ export function App() {
     return (
       <>
         <MultiplayerView
-          user={user}
-          authReady={authReady}
+          myUid={myUid}
           publicLobbies={publicLobbies}
           activeLobby={activeLobby}
           players={lobbyPlayers}
@@ -469,8 +462,8 @@ export function App() {
           onLeaveLobby={handleLeaveLobby}
           onHostLaunchMatch={handleHostLaunchMatch}
           onBack={() => {
-            if (activeLobby && user) {
-              void leaveHostedLobby(activeLobby.roomCode, activeLobby.hostId === user.uid);
+            if (activeLobby) {
+              void leaveHostedLobby(activeLobby.roomCode, activeLobby.hostId === myUid);
             }
             handleLeaveLobby();
             setScreen('TITLE_MENU');
@@ -650,100 +643,107 @@ export function App() {
       <TitleBackdropCanvas />
 
       {/* Safe-area-protected ultra-compact top bar */}
-      <header className="relative z-10 pt-safe pl-safe pr-safe px-3 sm:px-5 py-1.5 flex items-center justify-between gap-2 shrink-0">
-        <div className="inline-flex items-center gap-2.5 px-2.5 py-1 rounded-xl bg-black/30 border border-white/15 backdrop-blur-md text-[11px] font-mono-num font-bold text-white/95">
-          <span className="inline-flex items-center gap-1">
-            <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-            {totalStars}/30
-          </span>
-          <span className="inline-flex items-center gap-1 text-amber-300">
-            <Coins className="w-3.5 h-3.5" />
-            {save.coins}
-          </span>
-          {save.survivalBestSaved > 0 && (
-            <span className="hidden sm:inline-flex items-center gap-1 text-orange-300">
-              <Flame className="w-3.5 h-3.5" />
-              {save.survivalBestSaved}
+      <header className="relative z-10 pt-safe pl-safe pr-safe shrink-0">
+        <div className="px-3 sm:px-5 pb-1.5 flex items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-2.5 px-2.5 py-1 rounded-xl bg-black/30 border border-white/15 backdrop-blur-md text-[11px] font-mono-num font-bold text-white/95">
+            <span className="inline-flex items-center gap-1">
+              <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
+              {totalStars}/30
             </span>
-          )}
-        </div>
+            <span className="inline-flex items-center gap-1 text-amber-300">
+              <Coins className="w-3.5 h-3.5" />
+              {save.coins}
+            </span>
+            {save.survivalBestSaved > 0 && (
+              <span className="hidden sm:inline-flex items-center gap-1 text-orange-300">
+                <Flame className="w-3.5 h-3.5" />
+                {save.survivalBestSaved}
+              </span>
+            )}
+          </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <PWAInstallButton compact />
-          <button
-            onClick={handleToggleMute}
-            aria-label={save.muted ? 'Unmute audio' : 'Mute audio'}
-            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-black/30 hover:bg-black/45 border border-white/20 backdrop-blur-md transition cursor-pointer"
-          >
-            {save.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <PWAInstallButton compact />
+            <button
+              onClick={handleToggleMute}
+              aria-label={save.muted ? 'Unmute audio' : 'Mute audio'}
+              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-black/30 hover:bg-black/45 border border-white/20 backdrop-blur-md transition cursor-pointer"
+            >
+              {save.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+          </div>
         </div>
       </header>
 
       {/* Open scenery showcase */}
-      <div className="flex-1 min-h-0 pointer-events-none" aria-hidden="true" />
+      <div className="title-top-spacer" aria-hidden="true" />
 
-      {/* Ultra-compact bottom dock (adapts to both upright & sideways mobile!) */}
-      <main className="relative z-10 w-full max-w-md sm:max-w-lg mx-auto px-3 sm:px-5 pb-2.5 sm:pb-4 pb-safe pl-safe pr-safe shrink-0 text-center">
-        <h1 className="title-dock-title font-display text-2xl sm:text-4xl font-extrabold leading-none tracking-tight drop-shadow-[0_3px_12px_rgba(2,20,28,0.88)]">
-          Fish Down Stream
-        </h1>
-        <p className="title-dock-sub mt-1 text-[11px] sm:text-xs font-semibold text-cyan-100/90 drop-shadow-[0_2px_6px_rgba(2,20,28,0.82)]">
-          10 Handcrafted Rounds · Fluid Physics Puzzle
-        </p>
+      {/* Styled Title & Controls Dock (floats cleanly mid-lower on portrait mobile, compact bottom on sideways!) */}
+      <main className="relative z-10 w-full max-w-md sm:max-w-lg mx-auto px-3 sm:px-5 pl-safe pr-safe shrink-0 text-center">
+        <div className="title-hero-card">
+          <h1 className="title-dock-title font-display text-2xl sm:text-4xl font-extrabold leading-none tracking-tight bg-gradient-to-b from-white via-cyan-50 to-cyan-200 bg-clip-text text-transparent drop-shadow-[0_3px_14px_rgba(2,20,28,0.92)]">
+            Fish Down Stream
+          </h1>
+          <p className="title-dock-sub mt-1.5 text-[11px] sm:text-xs font-semibold text-cyan-100/95 drop-shadow-[0_2px_6px_rgba(2,20,28,0.85)]">
+            10 Handcrafted Rounds · Fluid Physics Puzzle
+          </p>
 
-        <div className="title-dock-actions mt-2.5 sm:mt-3 flex items-center justify-center gap-2">
-          <button
-            onClick={() => handleStartRound(nextUnbeaten, 'adventure')}
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 min-h-[42px] sm:min-h-[46px] px-5 sm:px-7 rounded-xl bg-orange-500 hover:bg-orange-400 text-white font-display font-bold text-sm sm:text-base shadow-xl shadow-orange-950/50 active:scale-[0.97] transition cursor-pointer whitespace-nowrap"
-          >
-            <Play className="w-4 h-4 fill-current" />
-            Play R{nextUnbeaten}
-          </button>
+          <div className="title-dock-actions mt-3 flex items-center justify-center gap-2.5">
+            <button
+              onClick={() => handleStartRound(nextUnbeaten, 'adventure')}
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[46px] px-5 sm:px-7 rounded-xl bg-gradient-to-b from-orange-400 to-orange-500 hover:from-orange-300 hover:to-orange-400 text-white font-display font-bold text-sm sm:text-base shadow-xl shadow-orange-950/50 border border-orange-300/40 active:scale-[0.97] transition cursor-pointer whitespace-nowrap"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              Play R{nextUnbeaten}
+            </button>
 
-          <button
-            onClick={() => {
-              sound.click();
-              setMode('adventure');
-              setScreen('LEVEL_SELECT');
-            }}
-            className="flex-1 sm:flex-none inline-flex items-center justify-center min-h-[42px] sm:min-h-[46px] px-4 sm:px-6 rounded-xl bg-black/32 hover:bg-black/48 backdrop-blur-md border border-white/25 text-white font-semibold text-sm sm:text-base active:scale-[0.97] transition cursor-pointer whitespace-nowrap"
-          >
-            All Rounds
-          </button>
-        </div>
+            <button
+              onClick={() => {
+                sound.click();
+                setMode('adventure');
+                setScreen('LEVEL_SELECT');
+              }}
+              className="flex-1 sm:flex-none inline-flex items-center justify-center min-h-[44px] sm:min-h-[46px] px-4 sm:px-6 rounded-xl bg-black/32 hover:bg-black/48 backdrop-blur-md border border-white/25 text-white font-semibold text-sm sm:text-base active:scale-[0.97] transition cursor-pointer whitespace-nowrap"
+            >
+              All Rounds
+            </button>
+          </div>
 
-        <div className="mt-2 flex items-center justify-center gap-4 sm:gap-6 text-[11px] sm:text-xs font-semibold text-cyan-50/95 drop-shadow-[0_1px_6px_rgba(2,20,28,0.9)]">
-          <button
-            onClick={() => {
-              sound.click();
-              setMode('freeplay');
-              setScreen('LEVEL_SELECT');
-            }}
-            className="inline-flex items-center gap-1 min-h-[30px] hover:text-amber-300 transition cursor-pointer whitespace-nowrap"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-            Free Play
-          </button>
-          <button
-            onClick={() => handleStartSurvival(1)}
-            className="inline-flex items-center gap-1 min-h-[30px] hover:text-orange-300 transition cursor-pointer whitespace-nowrap"
-          >
-            <Flame className="w-3.5 h-3.5 text-orange-400" />
-            Survival
-          </button>
-          <button
-            onClick={() => {
-              sound.click();
-              setScreen('MULTIPLAYER');
-            }}
-            className="inline-flex items-center gap-1 min-h-[30px] hover:text-cyan-300 transition cursor-pointer whitespace-nowrap"
-          >
-            <Users className="w-3.5 h-3.5 text-cyan-300" />
-            Multiplayer
-          </button>
+          <div className="mt-2.5 flex items-center justify-center gap-5 sm:gap-6 text-[11px] sm:text-xs font-semibold text-cyan-50/95 drop-shadow-[0_1px_6px_rgba(2,20,28,0.9)]">
+            <button
+              onClick={() => {
+                sound.click();
+                setMode('freeplay');
+                setScreen('LEVEL_SELECT');
+              }}
+              className="inline-flex items-center gap-1 min-h-[30px] hover:text-amber-300 transition cursor-pointer whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              Free Play
+            </button>
+            <button
+              onClick={() => handleStartSurvival(1)}
+              className="inline-flex items-center gap-1 min-h-[30px] hover:text-orange-300 transition cursor-pointer whitespace-nowrap"
+            >
+              <Flame className="w-3.5 h-3.5 text-orange-400" />
+              Survival
+            </button>
+            <button
+              onClick={() => {
+                sound.click();
+                setScreen('MULTIPLAYER');
+              }}
+              className="inline-flex items-center gap-1 min-h-[30px] hover:text-cyan-300 transition cursor-pointer whitespace-nowrap"
+            >
+              <Users className="w-3.5 h-3.5 text-cyan-300" />
+              Multiplayer
+            </button>
+          </div>
         </div>
       </main>
+
+      {/* Bottom lagoon showcase & home-indicator lift on portrait phones */}
+      <div className="title-bottom-spacer pb-safe" aria-hidden="true" />
 
       <OfflineIndicator />
     </div>
