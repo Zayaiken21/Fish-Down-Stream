@@ -31,34 +31,33 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#052930] text-white flex flex-col">
-      <header className="pt-safe px-4 sm:px-6 h-16 flex items-center justify-between border-b border-white/10">
+    <div className="h-dvh overflow-y-auto bg-[#052930] text-white flex flex-col">
+      <header className="pt-safe px-3 sm:px-5 h-12 sm:h-14 flex items-center justify-between border-b border-white/10 shrink-0 sticky top-0 z-10 bg-[#052930]/95 backdrop-blur-md">
         <button
           onClick={onBack}
-          className="inline-flex items-center gap-2 min-h-[44px] px-2 -ml-2 text-cyan-100 hover:text-white font-medium cursor-pointer"
+          className="inline-flex items-center gap-1.5 min-h-[38px] px-2 -ml-1.5 text-cyan-100 hover:text-white text-sm font-medium cursor-pointer"
         >
-          <ArrowLeft className="w-5 h-5" />
+          <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
           Back
         </button>
-        <div className="font-display font-bold text-lg">Host Lobby</div>
-        <div className="w-16" />
+        <div className="font-display font-bold text-base sm:text-lg">Host Lobby</div>
+        <div className="w-12" />
       </header>
 
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12">
+      <main className="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-5 py-4 sm:py-8 pb-safe">
         <div className="max-w-2xl">
-          <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight">
+          <h1 className="font-display text-xl sm:text-3xl font-extrabold tracking-tight">
             Single-Host Co-op &amp; Race
           </h1>
-          <p className="mt-2 text-cyan-100/80 leading-relaxed">
-            The physics engine already routes every tool action through a single host command
-            pipeline. You can preview a hosted room below now, and connect an online WebRTC or
-            WebSocket relay later without changing gameplay or GitHub Pages hosting.
+          <p className="mt-1 text-xs sm:text-sm text-cyan-100/75 leading-relaxed">
+            Every tool action already routes through a single host command pipeline so you can
+            connect online play later without changing gameplay or GitHub Pages hosting.
           </p>
         </div>
 
-        <div className="mt-8 grid gap-6 md:grid-cols-2">
+        <div className="mt-4 sm:mt-6 grid gap-3.5 sm:gap-5 md:grid-cols-2">
           {/* Host Setup */}
-          <section className="rounded-2xl bg-[#083842] border border-cyan-300/20 p-6 flex flex-col gap-5">
+          <section className="rounded-2xl bg-[#083842] border border-cyan-300/20 p-4 sm:p-5 flex flex-col gap-3.5">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-xl font-bold flex items-center gap-2">
                 <Radio className="w-5 h-5 text-cyan-300" />

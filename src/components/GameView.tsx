@@ -200,10 +200,10 @@ export const GameView: React.FC<GameViewProps> = ({
   const quotaMet = hud.savedFish >= hud.quota;
 
   return (
-    <div className="fixed inset-0 flex flex-col bg-[#041f26] text-white overflow-hidden">
-      {/* Compact Top HUD (<= 56px, safe-area aware) */}
+    <div className="fixed inset-0 h-dvh w-full flex flex-col bg-[#041f26] text-white overflow-hidden">
+      {/* Compact Top HUD (<= 48px, safe-area aware) */}
       <header className="pt-safe shrink-0 z-20 bg-[#052930]/95 border-b border-cyan-400/15 backdrop-blur-md">
-        <div className="flex items-center justify-between gap-2 px-3 sm:px-5 h-13">
+        <div className="flex items-center justify-between gap-1.5 px-2 sm:px-4 h-11 sm:h-12">
           <div className="flex items-center gap-2 min-w-0">
             <button
               onClick={onBackToMenu}
@@ -301,13 +301,7 @@ export const GameView: React.FC<GameViewProps> = ({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={() => engineRef.current?.onPointerCancel()}
-            className="touch-canvas max-w-full max-h-full aspect-[1000/620] w-auto h-auto rounded-lg sm:rounded-2xl shadow-2xl border border-cyan-400/20 cursor-crosshair bg-[#06313a]"
-            style={{
-              width: '100%',
-              height: 'auto',
-              maxHeight: '100%',
-              objectFit: 'contain',
-            }}
+            className="touch-canvas block max-w-full max-h-full w-auto h-auto aspect-[1000/620] rounded-lg sm:rounded-2xl shadow-2xl border border-cyan-400/20 cursor-crosshair bg-[#06313a]"
           />
 
           {/* Quiet auto-dismissing hint strip */}
@@ -332,7 +326,7 @@ export const GameView: React.FC<GameViewProps> = ({
 
       {/* Bottom Ergonomic Thumb-Zone Tool Dock */}
       <footer className="pb-safe shrink-0 z-20 bg-[#052930]/95 border-t border-cyan-400/15 backdrop-blur-md">
-        <div className="flex items-center justify-center gap-1.5 sm:gap-2 px-2 py-2 overflow-x-auto">
+        <div className="flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 py-1.5 overflow-x-auto">
           {visibleTools.map((toolId) => {
             const meta = TOOL_META[toolId];
             const count = hud.tools[toolId] ?? 0;
@@ -350,7 +344,7 @@ export const GameView: React.FC<GameViewProps> = ({
                   }
                 }}
                 title={`${meta.name} (${meta.hotkey}) — ${meta.shortDesc}`}
-                className={`relative flex flex-col items-center justify-center min-w-[56px] sm:min-w-[74px] min-h-[52px] sm:min-h-[58px] px-2 py-1.5 rounded-xl transition cursor-pointer shrink-0 active:scale-95 ${
+                className={`relative flex flex-col items-center justify-center min-w-[48px] sm:min-w-[68px] min-h-[44px] sm:min-h-[50px] px-1.5 py-1 rounded-xl transition cursor-pointer shrink-0 active:scale-95 ${
                   selected
                     ? 'bg-cyan-400 text-[#04242b] shadow-lg shadow-cyan-500/20'
                     : empty
@@ -358,12 +352,12 @@ export const GameView: React.FC<GameViewProps> = ({
                       : 'bg-white/8 text-teal-50 hover:bg-white/15'
                 }`}
               >
-                <ToolIcon tool={toolId} className="w-5 h-5" />
-                <span className="text-[10px] sm:text-xs font-bold leading-tight mt-0.5 whitespace-nowrap">
+                <ToolIcon tool={toolId} className="w-4 h-4 sm:w-5 sm:h-5" />
+                <span className="text-[9px] sm:text-[11px] font-bold leading-tight mt-0.5 whitespace-nowrap">
                   {meta.name}
                 </span>
                 <span
-                  className={`absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-md text-[10px] font-mono-num font-bold flex items-center justify-center ${
+                  className={`absolute -top-1 -right-1 min-w-[18px] h-4 px-1 rounded-md text-[9px] font-mono-num font-bold flex items-center justify-center ${
                     empty
                       ? 'bg-amber-400 text-slate-950'
                       : selected

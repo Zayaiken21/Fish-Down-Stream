@@ -187,21 +187,21 @@ export function App() {
     ];
 
     return (
-      <div className="min-h-screen bg-[#052930] text-white flex flex-col">
-        <header className="pt-safe sticky top-0 z-20 bg-[#052930]/92 backdrop-blur-md border-b border-white/10">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div className="h-dvh overflow-y-auto bg-[#052930] text-white flex flex-col">
+        <header className="pt-safe sticky top-0 z-20 bg-[#052930]/92 backdrop-blur-md border-b border-white/10 shrink-0">
+          <div className="max-w-6xl mx-auto px-3 sm:px-5 h-12 sm:h-14 flex items-center justify-between gap-2">
             <button
               onClick={() => setScreen('TITLE_MENU')}
-              className="inline-flex items-center gap-2 min-h-[44px] px-2 -ml-2 text-cyan-100 hover:text-white font-semibold cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-2 -ml-1.5 text-cyan-100 hover:text-white text-sm font-semibold cursor-pointer whitespace-nowrap"
             >
-              <ArrowLeft className="w-5 h-5" />
+              <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
               Home
             </button>
 
-            <div className="flex items-center gap-2 p-1 rounded-xl bg-white/8">
+            <div className="flex items-center gap-1 p-0.5 rounded-lg bg-white/10">
               <button
                 onClick={() => setMode('adventure')}
-                className={`px-3.5 py-2 text-xs sm:text-sm font-bold rounded-lg transition cursor-pointer whitespace-nowrap ${
+                className={`px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold rounded-md transition cursor-pointer whitespace-nowrap ${
                   mode === 'adventure'
                     ? 'bg-cyan-400 text-[#052930]'
                     : 'text-cyan-100 hover:text-white'
@@ -211,7 +211,7 @@ export function App() {
               </button>
               <button
                 onClick={() => setMode('freeplay')}
-                className={`px-3.5 py-2 text-xs sm:text-sm font-bold rounded-lg transition cursor-pointer whitespace-nowrap ${
+                className={`px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold rounded-md transition cursor-pointer whitespace-nowrap ${
                   mode === 'freeplay'
                     ? 'bg-amber-400 text-slate-950'
                     : 'text-cyan-100 hover:text-white'
@@ -221,36 +221,36 @@ export function App() {
               </button>
             </div>
 
-            <div className="flex items-center gap-3 shrink-0 font-mono-num text-sm font-bold">
+            <div className="flex items-center gap-2 shrink-0 font-mono-num text-xs font-bold">
               <span className="inline-flex items-center gap-1 text-amber-300">
-                <Coins className="w-4 h-4" />
+                <Coins className="w-3.5 h-3.5" />
                 {save.coins}
               </span>
               <span className="hidden sm:inline-flex items-center gap-1 text-cyan-200">
-                <Star className="w-4 h-4 text-amber-400 fill-amber-400" />
+                <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
                 {totalStars}/30
               </span>
             </div>
           </div>
         </header>
 
-        <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 pb-safe space-y-10">
-          <div>
-            <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight">
-              {mode === 'freeplay' ? 'Free Play Sandbox' : '10 Initial Rounds'}
+        <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-5 py-4 sm:py-6 pb-safe space-y-5 sm:space-y-6">
+          <div className="flex items-baseline justify-between gap-2 flex-wrap">
+            <h1 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight">
+              {mode === 'freeplay' ? 'Free Play Sandbox' : '10 Rounds'}
             </h1>
-            <p className="mt-1.5 text-cyan-100/75 max-w-2xl">
+            <p className="text-[11px] sm:text-xs text-cyan-100/70">
               {mode === 'freeplay'
-                ? 'Every tool is unlocked with unlimited stock and a Rain Burst button so you can experiment or chase 100% saves.'
-                : 'Guide the school through destructible dams, swooping gulls, rolling boulders, wind gates, geysers, and aurora ice.'}
+                ? 'All tools unlimited + Rain Burst'
+                : `${totalStars}/30 Stars earned`}
             </p>
           </div>
 
           {biomes.map((biome) => {
             const group = LEVELS.filter((l) => l.biome === biome.id);
             return (
-              <section key={biome.id} className="space-y-4">
-                <div className="relative h-20 rounded-2xl overflow-hidden border border-white/15 flex items-end justify-between px-5 pb-3 shadow-xl">
+              <section key={biome.id} className="space-y-2.5">
+                <div className="relative h-12 sm:h-16 rounded-xl overflow-hidden border border-white/15 flex items-end justify-between px-3.5 sm:px-4 pb-2 shadow-lg">
                   <img
                     src={biome.img}
                     alt={biome.title}
@@ -258,15 +258,15 @@ export function App() {
                     className="absolute inset-0 w-full h-full object-cover object-center"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#04232a]/90 via-[#04232a]/35 to-transparent" />
-                  <h2 className="relative z-10 font-display text-xl sm:text-2xl font-bold drop-shadow">
+                  <h2 className="relative z-10 font-display text-base sm:text-xl font-bold drop-shadow">
                     {biome.title}
                   </h2>
-                  <span className="relative z-10 text-xs sm:text-sm font-semibold text-cyan-100/90">
+                  <span className="relative z-10 text-[11px] sm:text-xs font-semibold text-cyan-100/90">
                     {biome.range}
                   </span>
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-3">
                   {group.map((lvl) => {
                     const prog = save.rounds[lvl.id];
                     const unlocked = mode === 'freeplay' || Boolean(prog?.unlocked) || lvl.id === 1;
@@ -277,23 +277,23 @@ export function App() {
                         key={lvl.id}
                         disabled={!unlocked}
                         onClick={() => handleStartRound(lvl.id, mode)}
-                        className={`text-left rounded-2xl p-5 border transition flex flex-col justify-between gap-4 min-h-[144px] ${
+                        className={`text-left rounded-xl p-2.5 sm:p-3.5 border transition flex flex-col justify-between gap-2 min-h-[96px] sm:min-h-[112px] ${
                           unlocked
-                            ? 'bg-[#083842] border-cyan-300/20 hover:border-cyan-300/55 hover:-translate-y-0.5 cursor-pointer shadow-lg'
-                            : 'bg-[#062a32]/70 border-white/8 opacity-65 cursor-not-allowed'
+                            ? 'bg-[#083842] border-cyan-300/20 hover:border-cyan-300/55 hover:-translate-y-0.5 cursor-pointer shadow-md'
+                            : 'bg-[#062a32]/70 border-white/8 opacity-60 cursor-not-allowed'
                         }`}
                       >
                         <div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono-num text-xs font-bold text-cyan-300">
-                              Round {String(lvl.id).padStart(2, '0')}
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-mono-num text-[10px] sm:text-[11px] font-bold text-cyan-300">
+                              R{String(lvl.id).padStart(2, '0')}
                             </span>
                             {unlocked ? (
                               <div className="flex items-center gap-0.5">
                                 {[1, 2, 3].map((n) => (
                                   <Star
                                     key={n}
-                                    className={`w-4 h-4 ${
+                                    className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${
                                       n <= stars
                                         ? 'text-amber-400 fill-amber-400'
                                         : 'text-white/18'
@@ -302,19 +302,23 @@ export function App() {
                                 ))}
                               </div>
                             ) : (
-                              <Lock className="w-4 h-4 text-white/40" />
+                              <Lock className="w-3 h-3 text-white/40" />
                             )}
                           </div>
-                          <h3 className="mt-1.5 font-display text-xl font-bold">{lvl.name}</h3>
-                          <p className="mt-1 text-xs text-cyan-100/70 line-clamp-2">{lvl.hint}</p>
+                          <h3 className="mt-1 font-display text-sm sm:text-base font-bold leading-snug line-clamp-1">
+                            {lvl.name}
+                          </h3>
+                          <p className="mt-0.5 text-[10px] sm:text-[11px] text-cyan-100/65 line-clamp-1">
+                            {lvl.hint}
+                          </p>
                         </div>
 
-                        <div className="flex items-center justify-between text-xs text-cyan-200/80 pt-2 border-t border-white/10">
+                        <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-cyan-200/80 pt-1.5 border-t border-white/10">
                           <span>
-                            Save {lvl.quota}/{lvl.totalFish} fish
+                            {lvl.quota}/{lvl.totalFish} fish
                           </span>
                           <span className="font-mono-num font-bold text-white">
-                            {prog?.bestSaved ? `Best ${prog.bestSaved}` : 'Play'}
+                            {prog?.bestSaved ? `${prog.bestSaved}` : 'Play'}
                           </span>
                         </div>
                       </button>
@@ -336,117 +340,105 @@ export function App() {
     1;
 
   return (
-    <div className="relative min-h-screen w-full overflow-hidden bg-[#052930] text-white flex flex-col">
+    <div className="fixed inset-0 h-dvh w-full overflow-hidden bg-[#052930] text-white flex flex-col select-none">
       {/* Live 60 FPS animated lagoon waterfalls, waves, god-rays, birds & leaping 3D fish */}
       <TitleBackdropCanvas />
 
-      {/* Clean Minimal Top Bar (3 zones) */}
-      <header className="relative z-10 pt-safe px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
-        <span className="font-display font-extrabold text-lg sm:text-xl tracking-tight whitespace-nowrap shrink-0">
-          Fish Down Stream
-        </span>
+      {/* Ultra-compact top HUD bar — keeps the full sky & waterfalls clear */}
+      <header className="relative z-10 pt-safe px-3 sm:px-5 py-2 flex items-center justify-between gap-2 shrink-0">
+        <div className="inline-flex items-center gap-2.5 sm:gap-3 px-2.5 sm:px-3 py-1.5 rounded-xl bg-black/25 border border-white/15 backdrop-blur-md text-[11px] sm:text-xs font-mono-num font-bold text-white/95">
+          <span className="inline-flex items-center gap-1">
+            <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
+            {totalStars}/30
+          </span>
+          <span className="inline-flex items-center gap-1 text-amber-300">
+            <Coins className="w-3.5 h-3.5" />
+            {save.coins}
+          </span>
+          {save.survivalBestSaved > 0 && (
+            <span className="hidden sm:inline-flex items-center gap-1 text-orange-300">
+              <Flame className="w-3.5 h-3.5" />
+              {save.survivalBestSaved}
+            </span>
+          )}
+        </div>
 
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          <PWAInstallButton className="hidden sm:inline-flex" />
+        <div className="flex items-center gap-1.5 shrink-0">
+          <PWAInstallButton compact />
           <button
             onClick={handleToggleMute}
             aria-label={save.muted ? 'Unmute audio' : 'Mute audio'}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-white/12 hover:bg-white/20 backdrop-blur-md transition cursor-pointer"
+            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-black/25 hover:bg-black/40 border border-white/20 backdrop-blur-md transition cursor-pointer"
           >
-            {save.muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+            {save.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
         </div>
       </header>
 
-      {/* Center Hero Title & Primary Actions */}
-      <main className="relative z-10 flex-1 flex flex-col justify-end sm:justify-center max-w-6xl w-full mx-auto px-5 sm:px-8 py-8 sm:py-12 pb-safe">
-        <div className="max-w-xl">
-          <p className="text-sm font-semibold text-cyan-200 tracking-wide">
-            Fluid Physics Puzzle · 10 Handcrafted Rounds
-          </p>
-          <h1
-            className="mt-2 font-display text-4xl sm:text-6xl font-extrabold leading-[1.04] tracking-tight"
-            style={{ textWrap: 'balance' }}
+      {/* Open scenery showcase — zero text blocking the waterfalls, island, waves & leaping fish */}
+      <div className="flex-1 min-h-0 pointer-events-none" aria-hidden="true" />
+
+      {/* Compact bottom-anchored title & launch dock (fits any phone, tablet, or desktop with zero scrolling) */}
+      <main className="relative z-10 w-full max-w-md sm:max-w-lg mx-auto px-3 sm:px-5 pb-3 sm:pb-5 pb-safe shrink-0 text-center">
+        <h1 className="font-display text-2xl sm:text-4xl font-extrabold leading-none tracking-tight drop-shadow-[0_3px_12px_rgba(2,20,28,0.85)]">
+          Fish Down Stream
+        </h1>
+        <p className="mt-1 text-[11px] sm:text-xs font-semibold text-cyan-100/90 drop-shadow-[0_2px_6px_rgba(2,20,28,0.8)]">
+          10 Handcrafted Rounds · Fluid Physics Puzzle
+        </p>
+
+        {/* Primary Action Row */}
+        <div className="mt-3 sm:mt-3.5 flex items-center justify-center gap-2 sm:gap-2.5">
+          <button
+            onClick={() => handleStartRound(nextUnbeaten, 'adventure')}
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-[48px] px-5 sm:px-7 rounded-xl bg-orange-500 hover:bg-orange-400 text-white font-display font-bold text-sm sm:text-base shadow-xl shadow-orange-950/50 active:scale-[0.97] transition cursor-pointer whitespace-nowrap"
           >
-            Guide the school safely downstream.
-          </h1>
-          <p className="mt-4 text-base sm:text-lg text-teal-50/90 leading-relaxed max-w-lg">
-            Carve dams with bombs, sprout living barriers, stretch bouncy nets, aim fans, freeze
-            ice bridges, and swirl whirlpools to rescue up to 100 fish from hungry sharks and
-            swooping gulls.
-          </p>
+            <Play className="w-4 h-4 fill-current" />
+            Play R{nextUnbeaten}
+          </button>
 
-          {/* Primary Play Action */}
-          <div className="mt-7 flex flex-wrap items-center gap-3">
-            <button
-              onClick={() => handleStartRound(nextUnbeaten, 'adventure')}
-              className="inline-flex items-center justify-center gap-2.5 min-h-[54px] px-7 rounded-2xl bg-orange-500 hover:bg-orange-400 text-white font-display font-bold text-lg shadow-xl shadow-orange-950/40 active:scale-[0.98] transition cursor-pointer whitespace-nowrap"
-            >
-              <Play className="w-5 h-5 fill-current" />
-              Play Round {nextUnbeaten}
-            </button>
+          <button
+            onClick={() => {
+              sound.click();
+              setMode('adventure');
+              setScreen('LEVEL_SELECT');
+            }}
+            className="flex-1 sm:flex-none inline-flex items-center justify-center min-h-[44px] sm:min-h-[48px] px-4 sm:px-6 rounded-xl bg-black/30 hover:bg-black/45 backdrop-blur-md border border-white/25 text-white font-semibold text-sm sm:text-base active:scale-[0.97] transition cursor-pointer whitespace-nowrap"
+          >
+            All Rounds
+          </button>
+        </div>
 
-            <button
-              onClick={() => {
-                sound.click();
-                setMode('adventure');
-                setScreen('LEVEL_SELECT');
-              }}
-              className="inline-flex items-center justify-center min-h-[54px] px-6 rounded-2xl bg-white/14 hover:bg-white/22 backdrop-blur-md border border-white/25 text-white font-semibold text-base active:scale-[0.98] transition cursor-pointer whitespace-nowrap"
-            >
-              All 10 Rounds
-            </button>
-          </div>
-
-          {/* Secondary Modes Row */}
-          <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm font-semibold text-cyan-50/95">
-            <button
-              onClick={() => {
-                sound.click();
-                setMode('freeplay');
-                setScreen('LEVEL_SELECT');
-              }}
-              className="inline-flex items-center gap-2 min-h-[40px] hover:text-amber-300 transition cursor-pointer whitespace-nowrap"
-            >
-              <Sparkles className="w-4 h-4 text-amber-300" />
-              Free Play
-            </button>
-            <button
-              onClick={() => handleStartSurvival(1)}
-              className="inline-flex items-center gap-2 min-h-[40px] hover:text-orange-300 transition cursor-pointer whitespace-nowrap"
-            >
-              <Flame className="w-4 h-4 text-orange-400" />
-              Survival Mode
-            </button>
-            <button
-              onClick={() => {
-                sound.click();
-                setScreen('MULTIPLAYER');
-              }}
-              className="inline-flex items-center gap-2 min-h-[40px] hover:text-cyan-300 transition cursor-pointer whitespace-nowrap"
-            >
-              <Users className="w-4 h-4 text-cyan-300" />
-              Host Multiplayer
-            </button>
-          </div>
-
-          {/* Mobile PWA install button */}
-          <div className="mt-5 sm:hidden">
-            <PWAInstallButton />
-          </div>
-
-          {/* Clean unboxed progress summary */}
-          <div className="mt-8 pt-4 border-t border-white/15 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs sm:text-sm text-cyan-100/80 font-mono-num">
-            <span>{totalStars}/30 Stars</span>
-            <span aria-hidden="true">·</span>
-            <span>{save.coins} Coins</span>
-            {save.survivalBestSaved > 0 && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>Survival Best {save.survivalBestSaved}</span>
-              </>
-            )}
-          </div>
+        {/* Compact Secondary Modes Strip */}
+        <div className="mt-2.5 flex items-center justify-center gap-4 sm:gap-6 text-[11px] sm:text-xs font-semibold text-cyan-50/95 drop-shadow-[0_1px_6px_rgba(2,20,28,0.9)]">
+          <button
+            onClick={() => {
+              sound.click();
+              setMode('freeplay');
+              setScreen('LEVEL_SELECT');
+            }}
+            className="inline-flex items-center gap-1.5 min-h-[32px] hover:text-amber-300 transition cursor-pointer whitespace-nowrap"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+            Free Play
+          </button>
+          <button
+            onClick={() => handleStartSurvival(1)}
+            className="inline-flex items-center gap-1.5 min-h-[32px] hover:text-orange-300 transition cursor-pointer whitespace-nowrap"
+          >
+            <Flame className="w-3.5 h-3.5 text-orange-400" />
+            Survival
+          </button>
+          <button
+            onClick={() => {
+              sound.click();
+              setScreen('MULTIPLAYER');
+            }}
+            className="inline-flex items-center gap-1.5 min-h-[32px] hover:text-cyan-300 transition cursor-pointer whitespace-nowrap"
+          >
+            <Users className="w-3.5 h-3.5 text-cyan-300" />
+            Multiplayer
+          </button>
         </div>
       </main>
 
