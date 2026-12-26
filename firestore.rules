@@ -43,7 +43,7 @@ service cloud.firestore {
         && isValidId(data.hostId)
         && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 24
         && data.matchMode in ['team', 'versus']
-        && data.roundId is int && data.roundId >= 1 && data.roundId <= 10
+        && data.roundId is int && data.roundId >= 1 && data.roundId <= 22
         && data.status in ['waiting', 'playing', 'finished']
         && data.maxPlayers is int && data.maxPlayers == 4
         && data.playerCount is int && data.playerCount >= 1 && data.playerCount <= 4

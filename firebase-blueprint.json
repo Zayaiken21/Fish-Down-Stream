@@ -37,7 +37,7 @@
         },
         "roundId": {
           "type": "integer",
-          "description": "Selected round ID from 1 to 10."
+          "description": "Selected round ID from 1 to 22."
         },
         "status": {
           "type": "string",

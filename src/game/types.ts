@@ -1,4 +1,4 @@
-export type BiomeId = 'tropical' | 'canyon' | 'arctic';
+export type BiomeId = 'tropical' | 'canyon' | 'arctic' | 'volcano' | 'jungle' | 'coral';
 
 export type GameMode = 'adventure' | 'freeplay' | 'survival';
 
@@ -336,6 +336,39 @@ export type TerrainShape =
       mat: typeof MAT_EMPTY | typeof MAT_ROCK | typeof MAT_DIRT | typeof MAT_ICE;
     };
 
+export interface CurrentDef {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  vx: number;
+  vy: number;
+}
+
+export interface TeleporterDef {
+  id: string;
+  inX: number;
+  inY: number;
+  outX: number;
+  outY: number;
+  radius: number;
+  color: string;
+}
+
+export interface LavaPoolDef {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface ActiveLavaPool extends LavaPoolDef {
+  frozen: boolean;
+  phase: number;
+}
+
 export interface LevelDef {
   id: number;
   name: string;
@@ -357,6 +390,9 @@ export interface LevelDef {
   geysers: GeyserDef[];
   switches: SwitchDef[];
   coins: CoinDef[];
+  currents?: CurrentDef[];
+  teleporters?: TeleporterDef[];
+  lavaPools?: LavaPoolDef[];
   tools: Partial<Record<ToolId, number>>;
 }
 

@@ -1,6 +1,9 @@
 import biomeTropical from '../assets/images/biome_tropical_sky_1798319770590.jpg';
 import biomeCanyon from '../assets/images/biome_canyon_sky_1798319771499.jpg';
 import biomeArctic from '../assets/images/biome_arctic_sky_1798319771677.jpg';
+import biomeVolcano from '../assets/images/biome_volcano_sky_1798323753676.jpg';
+import biomeJungle from '../assets/images/biome_jungle_sky_1798323754893.jpg';
+import biomeCoral from '../assets/images/biome_coral_sky_1798323755024.jpg';
 import { sound } from './audio';
 import { WORLD_H, WORLD_W } from './levels';
 import {
@@ -16,8 +19,10 @@ import {
   type ActiveCloud,
   type ActiveCoin,
   type ActiveHazard,
+  type ActiveLavaPool,
   type ActiveSwitch,
   type BiomeId,
+  type CurrentDef,
   type Fish,
   type FishSpecies,
   type GameMode,
@@ -31,6 +36,7 @@ import {
   type Projectile,
   type RemoteCursor,
   type TeamHostSyncState,
+  type TeleporterDef,
   type TerrainShape,
   type ToolId,
   type WaterDrop,
@@ -100,6 +106,36 @@ const BIOME_PALETTE: Record<
     waterCore: 'rgba(110, 242, 255, 0.9)',
     waterEdge: 'rgba(44, 216, 252, 0.46)',
   },
+  volcano: {
+    rockBase: [62, 46, 52],
+    rockShade: [32, 20, 26],
+    dirtBase: [152, 68, 48],
+    dirtTop: [244, 122, 52],
+    oceanTop: 'rgba(24, 152, 186, 0.76)',
+    oceanBottom: 'rgba(16, 46, 72, 0.96)',
+    waterCore: 'rgba(72, 228, 255, 0.92)',
+    waterEdge: 'rgba(24, 176, 232, 0.48)',
+  },
+  jungle: {
+    rockBase: [46, 86, 76],
+    rockShade: [22, 50, 44],
+    dirtBase: [112, 92, 56],
+    dirtTop: [52, 228, 162],
+    oceanTop: 'rgba(16, 214, 198, 0.76)',
+    oceanBottom: 'rgba(4, 72, 86, 0.95)',
+    waterCore: 'rgba(64, 250, 230, 0.92)',
+    waterEdge: 'rgba(20, 196, 186, 0.48)',
+  },
+  coral: {
+    rockBase: [112, 96, 152],
+    rockShade: [56, 48, 92],
+    dirtBase: [244, 152, 146],
+    dirtTop: [255, 222, 204],
+    oceanTop: 'rgba(34, 196, 246, 0.78)',
+    oceanBottom: 'rgba(10, 62, 126, 0.96)',
+    waterCore: 'rgba(116, 244, 255, 0.94)',
+    waterEdge: 'rgba(56, 189, 248, 0.5)',
+  },
 };
 
 export interface PointerAimState {
@@ -136,6 +172,10 @@ export class DownstreamEngine {
   private clouds: ActiveCloud[] = [];
   private switches: ActiveSwitch[] = [];
   private coins: ActiveCoin[] = [];
+  private currents: CurrentDef[] = [];
+  private teleporters: TeleporterDef[] = [];
+  private lavaPools: ActiveLavaPool[] = [];
+  private tpCooldown = new Map<number, number>();
   private fans: PlacedFan[] = [];
   private vortices: PlacedVortex[] = [];
   private nets: PlacedNet[] = [];
@@ -202,6 +242,9 @@ export class DownstreamEngine {
     tropical: biomeTropical,
     canyon: biomeCanyon,
     arctic: biomeArctic,
+    volcano: biomeVolcano,
+    jungle: biomeJungle,
+    coral: biomeCoral,
   };
 
   private terrainDirty = true;
@@ -435,6 +478,15 @@ export class DownstreamEngine {
       collected: false,
       phase: idx * 0.65,
     }));
+
+    this.currents = (level.currents ?? []).map((cur) => ({ ...cur }));
+    this.teleporters = (level.teleporters ?? []).map((tp) => ({ ...tp }));
+    this.lavaPools = (level.lavaPools ?? []).map((lp, idx) => ({
+      ...lp,
+      frozen: false,
+      phase: idx * 1.1,
+    }));
+    this.tpCooldown.clear();
 
     this.spawners = level.spawners.map((sp) => ({
       x: sp.x,
@@ -968,6 +1020,20 @@ export class DownstreamEngine {
       this.paintCircle(x + 24, y, 10, MAT_ICE, true);
     }
 
+    // Cool overlapping molten lava pools into safe crystalline ice bridges!
+    for (const lp of this.lavaPools) {
+      if (lp.frozen) continue;
+      const cx = Math.max(lp.x, Math.min(x, lp.x + lp.w));
+      const cy = Math.max(lp.y, Math.min(y, lp.y + lp.h));
+      if (Math.hypot(x - cx, y - cy) <= radius + 16) {
+        lp.frozen = true;
+        this.fillRectGrid(lp.x, lp.y - 3, lp.w, Math.min(12, lp.h + 2), MAT_ICE);
+        this.addFloatingText(lp.x + lp.w * 0.5, lp.y - 16, 'COOLED!', '#67e8f9');
+        this.spawnBurst(lp.x + lp.w * 0.5, lp.y, '#e0f2fe', 16, 'ice');
+        frozeAny = true;
+      }
+    }
+
     // Also briefly freeze piranhas/bugs in radius
     for (const h of this.hazards) {
       if (!h.alive) continue;
@@ -1406,6 +1472,24 @@ export class DownstreamEngine {
         }
       }
 
+      // Speed currents accelerate water drops
+      for (const cur of this.currents) {
+        if (d.x >= cur.x && d.x <= cur.x + cur.w && d.y >= cur.y && d.y <= cur.y + cur.h) {
+          d.vx += cur.vx * dt * 2.2;
+          d.vy += cur.vy * dt * 2.2;
+        }
+      }
+
+      // Portal whirlpools warp water drops from entry to exit
+      for (const tp of this.teleporters) {
+        if (Math.hypot(d.x - tp.inX, d.y - tp.inY) <= tp.radius) {
+          d.x = tp.outX + (Math.random() - 0.5) * 14;
+          d.y = tp.outY + (Math.random() - 0.5) * 10;
+          d.vx *= 0.85;
+          d.vy = Math.max(d.vy, 60);
+        }
+      }
+
       // Damping & max speed
       d.vx *= 0.985;
       d.vy *= 0.992;
@@ -1615,6 +1699,66 @@ export class DownstreamEngine {
           f.dryTime = 0;
         }
       }
+
+      // Speed currents propel fish smoothly!
+      for (const cur of this.currents) {
+        if (f.x >= cur.x && f.x <= cur.x + cur.w && f.y >= cur.y && f.y <= cur.y + cur.h) {
+          f.vx += cur.vx * dt * 2.2;
+          f.vy += cur.vy * dt * 2.2;
+          f.dryTime = Math.max(0, f.dryTime - dt);
+        }
+      }
+
+      // Portal whirlpools warp fish cleanly with cooldown
+      const cd = this.tpCooldown.get(f.id) ?? 0;
+      if (cd > 0) {
+        this.tpCooldown.set(f.id, Math.max(0, cd - dt));
+      } else {
+        for (const tp of this.teleporters) {
+          if (Math.hypot(f.x - tp.inX, f.y - tp.inY) <= tp.radius + 4) {
+            this.spawnBurst(tp.inX, tp.inY, tp.color, 8, 'bubble');
+            f.x = tp.outX;
+            f.y = tp.outY;
+            f.vx = f.vx * 0.65 + (Math.random() - 0.5) * 35;
+            f.vy = Math.max(45, f.vy * 0.5 + 35);
+            f.airTime = 0;
+            f.dryTime = 0;
+            this.tpCooldown.set(f.id, 0.9);
+            this.particles.push({
+              x: tp.outX,
+              y: tp.outY,
+              vx: 0,
+              vy: 0,
+              life: 0.35,
+              maxLife: 0.35,
+              size: tp.radius * 1.4,
+              color: tp.color,
+              kind: 'ring',
+            });
+            sound.bubblePop();
+            break;
+          }
+        }
+      }
+
+      // Active molten lava pools scorch fish unless cooled with Freeze!
+      let hitLava = false;
+      for (const lp of this.lavaPools) {
+        lp.phase += dt * 3.0;
+        if (lp.frozen) continue;
+        if (
+          f.x >= lp.x - 4 &&
+          f.x <= lp.x + lp.w + 4 &&
+          f.y >= lp.y - 4 &&
+          f.y <= lp.y + lp.h + 4
+        ) {
+          this.spawnBurst(f.x, f.y, '#fb923c', 12, 'spark');
+          this.killFish(f, 'SCORCHED!', '#fb923c');
+          hitLava = true;
+          break;
+        }
+      }
+      if (hitLava) continue;
 
       // Buoyant Safety Nets cushion & bounce fish!
       for (const net of this.nets) {
@@ -2149,6 +2293,24 @@ export class DownstreamEngine {
             r = 56;
             g = 192;
             b = 186;
+          } else if (biome === 'volcano' && !nUp) {
+            // Glowing molten magma crack veins etched through dark obsidian basalt
+            const vein = Math.sin(px * 0.14 + Math.cos(py * 0.11) * 3.1) * Math.cos(py * 0.12 - px * 0.08);
+            if (vein > 0.78) {
+              r = 255;
+              g = Math.min(255, 118 + (vein - 0.78) * 520);
+              b = 26;
+            }
+          } else if (biome === 'jungle' && pebbleHash === 31 && !nUp) {
+            // Carved bioluminescent jade rune flecks inside ancient temple stone
+            r = 52;
+            g = 248;
+            b = 212;
+          } else if (biome === 'coral' && pebbleHash === 17 && !nUp) {
+            // Sparkling mother-of-pearl flecks inside reef limestone
+            r = 255;
+            g = 224;
+            b = 245;
           }
 
           if (nUp && biome === 'tropical') {
@@ -2163,6 +2325,18 @@ export class DownstreamEngine {
             r += 46;
             g += 24;
             b += 4;
+          } else if (nUp && biome === 'volcano') {
+            r = Math.min(255, r + 76);
+            g = Math.min(255, g + 26);
+            b += 6;
+          } else if (nUp && biome === 'jungle') {
+            r += 10;
+            g = Math.min(255, g + 64);
+            b += 34;
+          } else if (nUp && biome === 'coral') {
+            r = Math.min(255, r + 68);
+            g = Math.min(255, g + 34);
+            b = Math.min(255, b + 54);
           }
 
           // Glossy wet rim shimmer on sunlit bevels & cool cyan bounce under overhangs
@@ -2182,7 +2356,10 @@ export class DownstreamEngine {
             b -= 10;
           }
         } else if (mat === MAT_DIRT) {
-          if (nUp || (above2Empty && biome === 'tropical') || (above2Empty && biome === 'arctic')) {
+          if (
+            nUp ||
+            (above2Empty && (biome === 'tropical' || biome === 'arctic' || biome === 'jungle' || biome === 'coral'))
+          ) {
             if (biome === 'tropical') {
               const blade = (px + py) % 4 === 0 ? 22 : (px * 3 + py) % 7 === 0 ? -12 : 0;
               r = pal.dirtTop[0] + blade * 0.7 + micro * 0.5 + light * 0.42;
@@ -2207,6 +2384,24 @@ export class DownstreamEngine {
               r = 228 + grain * 0.4 + sparkle + (isTopLip ? 24 : 0);
               g = 244 + grain * 0.4 + sparkle + (isTopLip ? 12 : 0);
               b = 255;
+            } else if (biome === 'volcano') {
+              // Glowing ember-warmed volcanic ash crust
+              const ember = (px * 17 + py * 31) % 41 === 0 ? 48 : 0;
+              r = pal.dirtTop[0] + ember + wave * 0.4 + light * 0.6;
+              g = pal.dirtTop[1] + ember * 0.35 + light * 0.35;
+              b = pal.dirtTop[2] + (isTopLip ? 18 : 0);
+            } else if (biome === 'jungle') {
+              // Glowing emerald bioluminescent moss & cyan spore dots
+              const spore = (px * 29 + py * 13) % 37 === 0;
+              r = spore ? 104 : pal.dirtTop[0] + micro * 0.6 + light * 0.45;
+              g = spore ? 255 : pal.dirtTop[1] + micro * 0.9 + light * 0.6;
+              b = spore ? 236 : pal.dirtTop[2] + light * 0.4;
+            } else if (biome === 'coral') {
+              // Pearlescent sunlit coral sand & magenta-peach sparkles
+              const pearl = (px * 23 + py * 19) % 31 === 0;
+              r = pearl ? 255 : pal.dirtTop[0] + light * 0.45;
+              g = pearl ? 168 : pal.dirtTop[1] + light * 0.4;
+              b = pearl ? 228 : pal.dirtTop[2] + light * 0.5;
             } else {
               // Sun-baked ochre sandstone caprock
               r = pal.dirtTop[0] + wave * 0.55 + micro * 0.4 + light * 0.55;
@@ -2381,23 +2576,72 @@ export class DownstreamEngine {
               ctx.closePath();
               ctx.fill();
             }
+          } else if (biome === 'volcano' && h1 > 0.945 && sample(gx + 1, gy) !== MAT_EMPTY) {
+            // Glowing tiny lava vent chimney on obsidian ridge
+            ctx.fillStyle = '#451a03';
+            ctx.beginPath();
+            ctx.moveTo(px - 2.8, py + 0.5);
+            ctx.lineTo(px - 1.4, py - 4.8);
+            ctx.lineTo(px + 1.4, py - 4.8);
+            ctx.lineTo(px + 2.8, py + 0.5);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#fb923c';
+            ctx.beginPath();
+            ctx.arc(px, py - 5.2, 1.8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath();
+            ctx.arc(px, py - 5.5, 0.9, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (biome === 'jungle' && h1 > 0.925 && sample(gx + 1, gy) !== MAT_EMPTY) {
+            // Bioluminescent glowing cyan mushroom cluster
+            ctx.fillStyle = '#064e3b';
+            ctx.fillRect(px - 0.6, py - 4.2, 1.2, 4.4);
+            ctx.fillStyle = h1 > 0.96 ? '#2dd4bf' : '#34d399';
+            ctx.beginPath();
+            ctx.arc(px, py - 4.2, 2.8, Math.PI, 0);
+            ctx.fill();
+            ctx.fillStyle = '#ccfbf1';
+            ctx.beginPath();
+            ctx.arc(px - 0.8, py - 5.1, 0.7, 0, Math.PI * 2);
+            ctx.arc(px + 1.0, py - 4.8, 0.55, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (biome === 'coral' && h1 > 0.925 && sample(gx + 1, gy) !== MAT_EMPTY) {
+            // Vibrant branching coral fan & sea anemone
+            ctx.strokeStyle = h1 > 0.965 ? '#f472b6' : h1 > 0.945 ? '#fb923c' : '#facc15';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(px, py + 0.4);
+            ctx.lineTo(px, py - 4.8);
+            ctx.moveTo(px, py - 2.4);
+            ctx.lineTo(px - 3.0, py - 5.2);
+            ctx.moveTo(px, py - 2.2);
+            ctx.lineTo(px + 3.0, py - 5.0);
+            ctx.stroke();
+            ctx.fillStyle = '#fdf2f8';
+            ctx.beginPath();
+            ctx.arc(px - 3.0, py - 5.2, 0.9, 0, Math.PI * 2);
+            ctx.arc(px + 3.0, py - 5.0, 0.9, 0, Math.PI * 2);
+            ctx.arc(px, py - 5.0, 0.9, 0, Math.PI * 2);
+            ctx.fill();
           }
         }
 
-        // UNDERSIDE OVERHANG DRESSING (Hanging vines, canyon roots, gleaming icicles)
+        // UNDERSIDE OVERHANG DRESSING (Hanging vines, canyon roots, gleaming icicles, biolume lianas)
         if (belowEmpty && sample(gx, gy + 2) === MAT_EMPTY) {
           const by = (gy + 1) * ts;
-          if (biome === 'tropical' && h1 > 0.87) {
-            const len = 4 + h1 * 9;
-            ctx.strokeStyle = h1 > 0.93 ? '#16a34a' : '#15803d';
-            ctx.lineWidth = 1.0;
+          if ((biome === 'tropical' || biome === 'jungle') && h1 > 0.85) {
+            const len = 4 + h1 * 11;
+            ctx.strokeStyle = biome === 'jungle' ? '#0d9488' : h1 > 0.93 ? '#16a34a' : '#15803d';
+            ctx.lineWidth = 1.05;
             ctx.beginPath();
             ctx.moveTo(px, by - 0.5);
-            ctx.quadraticCurveTo(px + (h1 > 0.93 ? 2 : -2), by + len * 0.5, px, by + len);
+            ctx.quadraticCurveTo(px + (h1 > 0.93 ? 2.2 : -2.2), by + len * 0.5, px, by + len);
             ctx.stroke();
-            ctx.fillStyle = '#4ade80';
+            ctx.fillStyle = biome === 'jungle' ? '#5eead4' : '#4ade80';
             ctx.beginPath();
-            ctx.arc(px, by + len, 1.15, 0, Math.PI * 2);
+            ctx.arc(px, by + len, biome === 'jungle' ? 1.5 : 1.15, 0, Math.PI * 2);
             ctx.fill();
           } else if (biome === 'arctic' && h1 > 0.78) {
             // Gleaming translucent icicle hanging from underside
@@ -2417,6 +2661,33 @@ export class DownstreamEngine {
             ctx.moveTo(px, by - 0.5);
             ctx.lineTo(px + (h1 > 0.95 ? 1.8 : -1.6), by + len);
             ctx.stroke();
+          } else if (biome === 'volcano' && h1 > 0.86) {
+            // Glowing magma stalactite tip
+            const len = 3 + (h1 - 0.86) * 42;
+            ctx.fillStyle = '#451a03';
+            ctx.beginPath();
+            ctx.moveTo(px - 1.4, by - 0.4);
+            ctx.lineTo(px + 1.4, by - 0.4);
+            ctx.lineTo(px, by + len);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#f97316';
+            ctx.beginPath();
+            ctx.arc(px, by + len, 1.0, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (biome === 'coral' && h1 > 0.86) {
+            // Hanging pearlescent reef kelp / glowing anemone drop
+            const len = 4 + (h1 - 0.86) * 46;
+            ctx.strokeStyle = h1 > 0.93 ? '#f472b6' : '#38bdf8';
+            ctx.lineWidth = 1.0;
+            ctx.beginPath();
+            ctx.moveTo(px, by - 0.4);
+            ctx.quadraticCurveTo(px + 1.8, by + len * 0.5, px, by + len);
+            ctx.stroke();
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath();
+            ctx.arc(px, by + len, 1.15, 0, Math.PI * 2);
+            ctx.fill();
           }
         }
       }
@@ -2453,7 +2724,13 @@ export class DownstreamEngine {
           ? 'rgba(12, 118, 148, 0.04)'
           : this.level.biome === 'canyon'
             ? 'rgba(255, 148, 66, 0.06)'
-            : 'rgba(56, 189, 248, 0.06)';
+            : this.level.biome === 'volcano'
+              ? 'rgba(234, 88, 12, 0.09)'
+              : this.level.biome === 'jungle'
+                ? 'rgba(16, 185, 129, 0.06)'
+                : this.level.biome === 'coral'
+                  ? 'rgba(56, 189, 248, 0.08)'
+                  : 'rgba(56, 189, 248, 0.06)';
       ctx.fillRect(0, 0, WORLD_W, WORLD_H);
     } else {
       const grad = ctx.createLinearGradient(0, 0, 0, WORLD_H);
@@ -2463,11 +2740,14 @@ export class DownstreamEngine {
       ctx.fillRect(0, 0, WORLD_W, WORLD_H);
     }
 
-    // 1b. Living animated atmosphere (god-rays, aurora curtains, drifting clouds, stars, birds, snow/motes)
+    // 1b. Living animated atmosphere (god-rays, aurora curtains, volcano embers, jungle fireflies, coral caustics)
     this.renderAtmosphere(ctx);
 
-    // 2. Geysers
+    // 2. Speed Currents, Geysers & Lava Pools
+    this.renderCurrents(ctx);
     this.renderGeysers(ctx);
+    this.renderLavaPools(ctx);
+    this.renderTeleporters(ctx);
 
     // 3. Soft 3D contact shadow behind sculpted terrain islands
     ctx.save();
@@ -2719,6 +2999,90 @@ export class DownstreamEngine {
         ctx.arc(mx, my, 1.4 + pulse * 2.2, 0, Math.PI * 2);
         ctx.fill();
       }
+    } else if (biome === 'volcano') {
+      // Glowing ember ash sky & rising volcanic sparks
+      for (let i = 0; i < 42; i++) {
+        const mx = ((i * 71 + Math.sin(t * 1.4 + i) * 20 + t * 18) % WORLD_W + WORLD_W) % WORLD_W;
+        const my = ((i * 53 - t * (32 + (i % 5) * 14)) % WORLD_H + WORLD_H) % WORLD_H;
+        const pulse = (Math.sin(t * 6 + i * 1.7) + 1) * 0.5;
+        ctx.fillStyle =
+          i % 3 === 0
+            ? `rgba(254, 240, 138, ${0.42 + pulse * 0.52})`
+            : `rgba(249, 115, 22, ${0.38 + pulse * 0.5})`;
+        ctx.beginPath();
+        ctx.arc(mx, my, 1.3 + pulse * 2.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Rising heat shimmer glow from horizon
+      const heat = ctx.createLinearGradient(0, wl - 110, 0, wl);
+      heat.addColorStop(0, 'rgba(234, 88, 12, 0)');
+      heat.addColorStop(1, 'rgba(249, 115, 22, 0.2)');
+      ctx.fillStyle = heat;
+      ctx.fillRect(0, wl - 110, WORLD_W, 110);
+    } else if (biome === 'jungle') {
+      // Emerald canopy god-rays + drifting bioluminescent fireflies
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      for (let i = 0; i < 4; i++) {
+        const sway = Math.sin(t * 0.28 + i * 1.6) * 44;
+        const rx = 120 + i * 240 + sway;
+        const grad = ctx.createLinearGradient(rx, 0, rx + 85, WORLD_H * 0.9);
+        grad.addColorStop(0, 'rgba(94, 234, 212, 0.16)');
+        grad.addColorStop(1, 'rgba(16, 185, 129, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(rx - 28, 0);
+        ctx.lineTo(rx + 42, 0);
+        ctx.lineTo(rx + 170, WORLD_H * 0.9);
+        ctx.lineTo(rx + 50, WORLD_H * 0.9);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+      for (let i = 0; i < 36; i++) {
+        const fx = ((i * 89 + Math.sin(t * 0.9 + i * 1.4) * 32) % WORLD_W + WORLD_W) % WORLD_W;
+        const fy = ((i * 61 + Math.cos(t * 0.75 + i) * 26) % (WORLD_H - 60) + WORLD_H - 60) % (WORLD_H - 60);
+        const pulse = (Math.sin(t * 3.8 + i * 2.1) + 1) * 0.5;
+        ctx.fillStyle = `rgba(103, 232, 249, ${0.22 + pulse * 0.65})`;
+        ctx.beginPath();
+        ctx.arc(fx, fy, 1.5 + pulse * 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (biome === 'coral') {
+      // Shimmering underwater caustic light shafts + rising iridescent pearl bubbles
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      for (let i = 0; i < 5; i++) {
+        const sway = Math.sin(t * 0.4 + i * 1.25) * 40;
+        const rx = 80 + i * 210 + sway;
+        const grad = ctx.createLinearGradient(rx, 0, rx + 70, WORLD_H);
+        grad.addColorStop(0, 'rgba(254, 240, 138, 0.16)');
+        grad.addColorStop(0.5, 'rgba(103, 232, 249, 0.12)');
+        grad.addColorStop(1, 'rgba(244, 114, 182, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(rx - 22, 0);
+        ctx.lineTo(rx + 36, 0);
+        ctx.lineTo(rx + 150, WORLD_H);
+        ctx.lineTo(rx + 38, WORLD_H);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+      for (let i = 0; i < 34; i++) {
+        const bx = ((i * 73 + Math.sin(t * 1.3 + i) * 18) % WORLD_W + WORLD_W) % WORLD_W;
+        const by = ((i * 49 - t * (20 + (i % 4) * 8)) % WORLD_H + WORLD_H) % WORLD_H;
+        const r = 1.8 + (i % 3) * 1.6;
+        ctx.strokeStyle = i % 2 === 0 ? 'rgba(255, 241, 242, 0.55)' : 'rgba(165, 243, 252, 0.55)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(bx, by, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.65)';
+        ctx.beginPath();
+        ctx.arc(bx - r * 0.3, by - r * 0.3, r * 0.28, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else {
       // Arctic: Twinkling starlight behind rippling Aurora Borealis
       for (let i = 0; i < 26; i++) {
@@ -2767,6 +3131,138 @@ export class DownstreamEngine {
         ctx.arc(sx, sy, r, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+  }
+
+  private renderCurrents(ctx: CanvasRenderingContext2D) {
+    if (this.currents.length === 0) return;
+    const t = this.elapsed;
+    for (const cur of this.currents) {
+      ctx.save();
+      const angle = Math.atan2(cur.vy, cur.vx);
+      const grad = ctx.createLinearGradient(cur.x, cur.y, cur.x + cur.w, cur.y + cur.h);
+      grad.addColorStop(0, 'rgba(34, 211, 238, 0.14)');
+      grad.addColorStop(0.5, 'rgba(103, 232, 249, 0.30)');
+      grad.addColorStop(1, 'rgba(45, 212, 191, 0.14)');
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = 'rgba(165, 243, 252, 0.42)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(cur.x, cur.y, cur.w, cur.h, 12);
+      ctx.fill();
+      ctx.stroke();
+
+      // Animated scrolling flow chevrons
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(224, 252, 255, 0.78)';
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const step = 30;
+      const offset = (t * 64) % step;
+      const cx0 = cur.x + cur.w * 0.5;
+      const cy0 = cur.y + cur.h * 0.5;
+      ctx.translate(cx0, cy0);
+      ctx.rotate(angle);
+      const span = Math.max(cur.w, cur.h) * 0.75;
+      for (let d = -span + offset; d < span; d += step) {
+        ctx.beginPath();
+        ctx.moveTo(d - 6, -8);
+        ctx.lineTo(d + 3, 0);
+        ctx.lineTo(d - 6, 8);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  private renderTeleporters(ctx: CanvasRenderingContext2D) {
+    if (this.teleporters.length === 0) return;
+    const t = this.elapsed;
+    for (const tp of this.teleporters) {
+      // Faint dotted energy arc linking entry & exit portals
+      ctx.save();
+      ctx.setLineDash([5, 7]);
+      ctx.strokeStyle = tp.color + '55';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(tp.inX, tp.inY);
+      const mx = (tp.inX + tp.outX) * 0.5;
+      const my = Math.min(tp.inY, tp.outY) - 42;
+      ctx.quadraticCurveTo(mx, my, tp.outX, tp.outY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Draw Entry & Exit glowing whirlpool rings
+      const drawPortal = (x: number, y: number, isEntry: boolean) => {
+        ctx.save();
+        ctx.translate(x, y);
+        const pulse = 1 + Math.sin(t * 5 + (isEntry ? 0 : Math.PI)) * 0.08;
+        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, tp.radius * 1.45);
+        glow.addColorStop(0, '#ffffff');
+        glow.addColorStop(0.45, tp.color + 'aa');
+        glow.addColorStop(1, tp.color + '00');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, tp.radius * 1.45 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.rotate((isEntry ? 1 : -1) * t * 3.6);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.6;
+        for (let i = 0; i < 3; i++) {
+          ctx.beginPath();
+          ctx.arc(0, 0, tp.radius * (0.45 + i * 0.2), i * 2.1, i * 2.1 + 1.4);
+          ctx.stroke();
+        }
+        ctx.restore();
+      };
+      drawPortal(tp.inX, tp.inY, true);
+      drawPortal(tp.outX, tp.outY, false);
+    }
+  }
+
+  private renderLavaPools(ctx: CanvasRenderingContext2D) {
+    if (this.lavaPools.length === 0) return;
+    const t = this.elapsed;
+    for (const lp of this.lavaPools) {
+      ctx.save();
+      if (lp.frozen) {
+        // Cooled frosted ice-crystal bridge safe to cross
+        const grad = ctx.createLinearGradient(lp.x, lp.y, lp.x, lp.y + lp.h);
+        grad.addColorStop(0, '#cffafe');
+        grad.addColorStop(1, '#38bdf8');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.roundRect(lp.x, lp.y, lp.w, lp.h, 6);
+        ctx.fill();
+      } else {
+        // Bubbling molten magma pool
+        const grad = ctx.createLinearGradient(lp.x, lp.y, lp.x, lp.y + lp.h);
+        grad.addColorStop(0, '#fef08a');
+        grad.addColorStop(0.28, '#f97316');
+        grad.addColorStop(1, '#b91c1c');
+        ctx.fillStyle = grad;
+        ctx.shadowColor = 'rgba(249, 115, 22, 0.72)';
+        ctx.shadowBlur = 16;
+        ctx.beginPath();
+        ctx.roundRect(lp.x, lp.y, lp.w, lp.h, 6);
+        ctx.fill();
+
+        // Glowing surface crust ripples
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = 'rgba(254, 249, 195, 0.85)';
+        const count = Math.max(2, Math.floor(lp.w / 24));
+        for (let i = 0; i < count; i++) {
+          const bx = lp.x + 12 + (i + 0.5) * ((lp.w - 24) / count);
+          const br = 2.5 + Math.abs(Math.sin(t * 3.8 + i * 1.9 + lp.phase)) * 3.6;
+          ctx.beginPath();
+          ctx.arc(bx, lp.y + 3, br, Math.PI, 0);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
     }
   }
 

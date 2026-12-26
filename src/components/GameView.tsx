@@ -73,6 +73,9 @@ const BIOME_BACKDROP: Record<BiomeId, string> = {
   tropical: 'bg-gradient-to-b from-[#0b6a88] via-[#074256] to-[#03242e]',
   canyon: 'bg-gradient-to-b from-[#5d3726] via-[#273842] to-[#062430]',
   arctic: 'bg-gradient-to-b from-[#0f2948] via-[#0b3e5e] to-[#041d30]',
+  volcano: 'bg-gradient-to-b from-[#6c2614] via-[#2d1d24] to-[#05232e]',
+  jungle: 'bg-gradient-to-b from-[#0a5448] via-[#073a3b] to-[#031f26]',
+  coral: 'bg-gradient-to-b from-[#0c5ea8] via-[#08467a] to-[#042340]',
 };
 
 export const GameView: React.FC<GameViewProps> = ({

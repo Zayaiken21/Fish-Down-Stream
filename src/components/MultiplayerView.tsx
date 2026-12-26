@@ -560,9 +560,9 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
               <section
                 className={`${
                   mobileTab === 'host' ? 'flex' : 'hidden sm:flex'
-                } rounded-2xl bg-[#083842]/92 border border-orange-400/25 p-2.5 sm:p-3.5 flex-col gap-2 min-h-0 overflow-hidden`}
+                } mp-host-panel rounded-2xl bg-[#083842]/92 border border-orange-400/25 p-2.5 sm:p-3.5 flex-col gap-1.5 sm:gap-2 min-h-0 overflow-hidden`}
               >
-                <div className="flex items-center justify-between">
+                <div className="shrink-0 flex items-center justify-between">
                   <h2 className="font-display text-sm sm:text-base font-bold flex items-center gap-1.5">
                     <Radio className="w-4 h-4 text-orange-400" />
                     Host a Lobby
@@ -572,101 +572,103 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
                   </span>
                 </div>
 
-                {/* Mode Picker: Team Co-op vs Versus Race */}
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setMatchMode('team')}
-                    className={`min-h-[40px] px-2 rounded-xl border text-left flex items-center gap-1.5 transition cursor-pointer ${
-                      matchMode === 'team'
-                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-100'
-                        : 'bg-[#04232a] border-white/12 text-cyan-100/80'
-                    }`}
-                  >
-                    <Users className="w-4 h-4 text-emerald-300 shrink-0" />
-                    <div className="leading-tight">
-                      <div className="text-xs font-bold">Team Co-op</div>
-                      <div className="text-[9px] opacity-75">1 shared stream</div>
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMatchMode('versus')}
-                    className={`min-h-[40px] px-2 rounded-xl border text-left flex items-center gap-1.5 transition cursor-pointer ${
-                      matchMode === 'versus'
-                        ? 'bg-orange-500/20 border-orange-400 text-orange-100'
-                        : 'bg-[#04232a] border-white/12 text-cyan-100/80'
-                    }`}
-                  >
-                    <Swords className="w-4 h-4 text-orange-300 shrink-0" />
-                    <div className="leading-tight">
-                      <div className="text-xs font-bold">Versus Race</div>
-                      <div className="text-[9px] opacity-75">Save the most</div>
-                    </div>
-                  </button>
-                </div>
+                <div className="flex-1 min-h-0 flex flex-col gap-1.5 sm:gap-2 overflow-y-auto pr-0.5">
+                  {/* Mode Picker: Team Co-op vs Versus Race */}
+                  <div className="grid grid-cols-2 gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setMatchMode('team')}
+                      className={`mp-host-control min-h-[38px] px-2 rounded-xl border text-left flex items-center gap-1.5 transition cursor-pointer ${
+                        matchMode === 'team'
+                          ? 'bg-emerald-500/20 border-emerald-400 text-emerald-100'
+                          : 'bg-[#04232a] border-white/12 text-cyan-100/80'
+                      }`}
+                    >
+                      <Users className="w-4 h-4 text-emerald-300 shrink-0" />
+                      <div className="leading-tight">
+                        <div className="text-xs font-bold">Team Co-op</div>
+                        <div className="mp-desc text-[9px] opacity-75">1 shared stream</div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMatchMode('versus')}
+                      className={`mp-host-control min-h-[38px] px-2 rounded-xl border text-left flex items-center gap-1.5 transition cursor-pointer ${
+                        matchMode === 'versus'
+                          ? 'bg-orange-500/20 border-orange-400 text-orange-100'
+                          : 'bg-[#04232a] border-white/12 text-cyan-100/80'
+                      }`}
+                    >
+                      <Swords className="w-4 h-4 text-orange-300 shrink-0" />
+                      <div className="leading-tight">
+                        <div className="text-xs font-bold">Versus Race</div>
+                        <div className="mp-desc text-[9px] opacity-75">Save the most</div>
+                      </div>
+                    </button>
+                  </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="block">
-                    <span className="text-[10px] font-medium text-cyan-100/80">Your Name</span>
+                  <div className="grid grid-cols-2 gap-2 shrink-0">
+                    <label className="block">
+                      <span className="text-[10px] font-medium text-cyan-100/80">Your Name</span>
+                      <input
+                        type="text"
+                        value={nickname}
+                        onChange={(e) => handleNicknameChange(e.target.value)}
+                        maxLength={18}
+                        className="mp-host-input mt-0.5 w-full min-h-[34px] px-2.5 rounded-lg bg-[#04232a] border border-white/15 text-xs text-white focus:outline-none focus:border-cyan-300"
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="text-[10px] font-medium text-cyan-100/80">Round</span>
+                      <select
+                        value={roundId}
+                        onChange={(e) => setRoundId(Number(e.target.value))}
+                        className="mp-host-input mt-0.5 w-full min-h-[34px] px-2 rounded-lg bg-[#04232a] border border-white/15 text-xs text-white focus:outline-none focus:border-cyan-300"
+                      >
+                        {LEVELS.map((l) => (
+                          <option key={l.id} value={l.id}>
+                            R{String(l.id).padStart(2, '0')} · {l.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  <label className="block shrink-0">
+                    <span className="text-[10px] font-medium text-cyan-100/80">Lobby Name</span>
                     <input
                       type="text"
-                      value={nickname}
-                      onChange={(e) => handleNicknameChange(e.target.value)}
-                      maxLength={18}
-                      className="mt-0.5 w-full min-h-[36px] px-2.5 rounded-lg bg-[#04232a] border border-white/15 text-xs text-white focus:outline-none focus:border-cyan-300"
+                      value={lobbyName}
+                      onChange={(e) => setLobbyName(e.target.value.slice(0, 32))}
+                      placeholder={`${nickname || 'Captain'}'s Stream`}
+                      className="mp-host-input mt-0.5 w-full min-h-[34px] px-2.5 rounded-lg bg-[#04232a] border border-white/15 text-xs text-white focus:outline-none focus:border-cyan-300"
                     />
                   </label>
 
-                  <label className="block">
-                    <span className="text-[10px] font-medium text-cyan-100/80">Round</span>
-                    <select
-                      value={roundId}
-                      onChange={(e) => setRoundId(Number(e.target.value))}
-                      className="mt-0.5 w-full min-h-[36px] px-2 rounded-lg bg-[#04232a] border border-white/15 text-xs text-white focus:outline-none focus:border-cyan-300"
-                    >
-                      {LEVELS.map((l) => (
-                        <option key={l.id} value={l.id}>
-                          R{String(l.id).padStart(2, '0')} · {l.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setIsPublic((v) => !v)}
+                    className="mp-host-input shrink-0 min-h-[32px] px-2.5 rounded-lg bg-[#04232a] border border-white/12 flex items-center justify-between text-[11px] font-semibold cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      {isPublic ? (
+                        <Globe className="w-3.5 h-3.5 text-cyan-300" />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5 text-amber-300" />
+                      )}
+                      {isPublic ? 'Global Browser' : 'Private (Code)'}
+                    </span>
+                    <span className={isPublic ? 'text-emerald-300' : 'text-amber-300'}>
+                      {isPublic ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
                 </div>
-
-                <label className="block">
-                  <span className="text-[10px] font-medium text-cyan-100/80">Lobby Name</span>
-                  <input
-                    type="text"
-                    value={lobbyName}
-                    onChange={(e) => setLobbyName(e.target.value.slice(0, 32))}
-                    placeholder={`${nickname || 'Captain'}'s Stream`}
-                    className="mt-0.5 w-full min-h-[36px] px-2.5 rounded-lg bg-[#04232a] border border-white/15 text-xs text-white focus:outline-none focus:border-cyan-300"
-                  />
-                </label>
-
-                <button
-                  type="button"
-                  onClick={() => setIsPublic((v) => !v)}
-                  className="min-h-[34px] px-2.5 rounded-lg bg-[#04232a] border border-white/12 flex items-center justify-between text-[11px] font-semibold cursor-pointer"
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    {isPublic ? (
-                      <Globe className="w-3.5 h-3.5 text-cyan-300" />
-                    ) : (
-                      <Lock className="w-3.5 h-3.5 text-amber-300" />
-                    )}
-                    {isPublic ? 'Visible in Global Lobby Browser' : 'Private (Code Only)'}
-                  </span>
-                  <span className={isPublic ? 'text-emerald-300' : 'text-amber-300'}>
-                    {isPublic ? 'ON' : 'OFF'}
-                  </span>
-                </button>
 
                 <button
                   disabled={busy}
                   onClick={() => void handleCreateLobby()}
-                  className="mt-auto min-h-[42px] rounded-xl bg-orange-500 hover:bg-orange-400 disabled:opacity-60 text-white font-display font-bold text-sm inline-flex items-center justify-center gap-1.5 shadow-lg transition cursor-pointer"
+                  className="mp-host-submit shrink-0 min-h-[40px] rounded-xl bg-orange-500 hover:bg-orange-400 disabled:opacity-60 text-white font-display font-bold text-sm inline-flex items-center justify-center gap-1.5 shadow-lg transition cursor-pointer"
                 >
                   <Play className="w-4 h-4 fill-current" />
                   {busy ? 'Creating…' : 'Host Lobby'}

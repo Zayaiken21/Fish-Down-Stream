@@ -639,6 +639,698 @@ export const LEVELS: LevelDef[] = [
       net: 3,
     },
   },
+
+  // ==========================================================
+  // CHAMPIONSHIP EXPANSION — 12 HARDER MAPS ACROSS 3 NEW BIOMES
+  // ==========================================================
+
+  // 11. EMBER SPILL — Magma Caldera
+  {
+    id: 11,
+    name: 'Ember Spill',
+    biome: 'volcano',
+    subtitle: 'Magma Caldera',
+    hint: 'Freeze the glowing lava pool into a safe bridge before blasting the basalt dam!',
+    totalFish: 65,
+    quota: 44,
+    star2: 53,
+    star3: 60,
+    timeBonusSec: 65,
+    waterLineY: WATER_LINE_Y,
+    spawners: [
+      { x: 240, y: 58, fishCount: 65, waterRate: 36, fishRate: 4.8, spreadX: 40, initialBurst: true },
+    ],
+    safeZones: [{ x: 650, width: 255 }],
+    terrain: [
+      { kind: 'poly', points: [[0, 120], [140, 155], [220, 225], [0, 260]], mat: MAT_ROCK },
+      { kind: 'capsule', x1: 120, y1: 220, x2: 390, y2: 268, r: 18, mat: MAT_ROCK },
+      { kind: 'rect', x: 356, y: 188, w: 46, h: 90, mat: MAT_DIRT, rounded: true },
+      // Lava basin carved into middle obsidian deck
+      { kind: 'capsule', x1: 370, y1: 365, x2: 720, y2: 385, r: 20, mat: MAT_ROCK },
+      { kind: 'rect', x: 700, y: 315, w: 38, h: 82, mat: MAT_DIRT, rounded: true },
+      { kind: 'poly', points: [[920, 160], [1000, 140], [1000, 560], [925, 560]], mat: MAT_ROCK },
+    ],
+    hazards: [
+      { id: 'h11-s1', type: 'shark', x: 180, y: 582, minX: 40, maxX: 590, speed: 125 },
+      { id: 'h11-p1', type: 'piranha', x: 540, y: 300, minX: 410, maxX: 690, speed: 95, dormant: true },
+      { id: 'h11-g1', type: 'seagull', x: 620, y: 155, minX: 280, maxX: 900, speed: 155 },
+    ],
+    boulders: [],
+    clouds: [{ id: 'cl11-1', x: 560, y: 195, radius: 40, stormy: true }],
+    geysers: [{ x: 460, y: 500, width: 58, height: 150, strength: 520, cyclePeriod: 4 }],
+    switches: [],
+    lavaPools: [{ id: 'lava11-1', x: 420, y: 332, w: 235, h: 24 }],
+    currents: [{ id: 'cur11-1', x: 740, y: 360, w: 150, h: 46, vx: 340, vy: 80 }],
+    coins: coinArc('c11a', 550, 260, 130, 35, 6, Math.PI, 0),
+    tools: { bomb: 5, plant: 4, freeze: 4, harpoon: 5, net: 3, fan: 2 },
+  },
+
+  // 12. OBSIDIAN GAUNTLET — Magma Caldera
+  {
+    id: 12,
+    name: 'Obsidian Gauntlet',
+    biome: 'volcano',
+    subtitle: 'Magma Caldera',
+    hint: 'Trip the water wheel to open the magma gate while riding the speed current!',
+    totalFish: 70,
+    quota: 48,
+    star2: 58,
+    star3: 65,
+    timeBonusSec: 70,
+    waterLineY: WATER_LINE_Y,
+    spawners: [
+      { x: 185, y: 58, fishCount: 35, waterRate: 30, fishRate: 4.2, spreadX: 34, initialBurst: true },
+      { x: 815, y: 58, fishCount: 35, waterRate: 30, fishRate: 4.2, spreadX: 34, initialBurst: true },
+    ],
+    safeZones: [{ x: 380, width: 240 }],
+    terrain: [
+      { kind: 'capsule', x1: 20, y1: 180, x2: 340, y2: 265, r: 18, mat: MAT_ROCK },
+      { kind: 'capsule', x1: 980, y1: 180, x2: 660, y2: 265, r: 18, mat: MAT_ROCK },
+      { kind: 'rect', x: 320, y: 215, w: 42, h: 68, mat: MAT_DIRT, rounded: true },
+      { kind: 'rect', x: 638, y: 215, w: 42, h: 68, mat: MAT_DIRT, rounded: true },
+      // Central boulder drop shelf
+      { kind: 'rect', x: 445, y: 182, w: 110, h: 20, mat: MAT_DIRT, rounded: true },
+      // Gate chamber floor
+      { kind: 'capsule', x1: 200, y1: 380, x2: 475, y2: 412, r: 18, mat: MAT_ROCK },
+      { kind: 'capsule', x1: 800, y1: 380, x2: 525, y2: 412, r: 18, mat: MAT_ROCK },
+      { kind: 'rect', x: 42, y: 315, w: 56, h: 245, mat: MAT_ROCK },
+      { kind: 'rect', x: 902, y: 315, w: 56, h: 245, mat: MAT_ROCK },
+    ],
+    hazards: [
+      { id: 'h12-s1', type: 'shark', x: 200, y: 582, minX: 108, maxX: 365, speed: 120 },
+      { id: 'h12-s2', type: 'shark', x: 800, y: 582, minX: 635, maxX: 892, speed: 120 },
+      { id: 'h12-p1', type: 'piranha', x: 320, y: 345, minX: 210, maxX: 430, speed: 95, dormant: true },
+      { id: 'h12-p2', type: 'piranha', x: 680, y: 345, minX: 570, maxX: 790, speed: 95, dormant: true },
+    ],
+    boulders: [{ id: 'b12-1', x: 500, y: 152, radius: 24 }],
+    clouds: [],
+    geysers: [],
+    switches: [
+      {
+        id: 'sw12-1',
+        type: 'water',
+        x: 360,
+        y: 350,
+        gateRect: { x: 486, y: 300, w: 28, h: 112 },
+        threshold: 7,
+      },
+    ],
+    currents: [
+      { id: 'cur12-1', x: 220, y: 295, w: 165, h: 42, vx: 320, vy: 50 },
+      { id: 'cur12-2', x: 615, y: 295, w: 165, h: 42, vx: -320, vy: 50 },
+    ],
+    lavaPools: [{ id: 'lava12-1', x: 110, y: 465, w: 130, h: 22 }],
+    coins: coinArc('c12a', 500, 290, 140, 35, 6, Math.PI, 0),
+    tools: { bomb: 6, plant: 4, harpoon: 5, freeze: 3, fan: 3, net: 2 },
+  },
+
+  // 13. CALDERA CROSSFIRE — Magma Caldera
+  {
+    id: 13,
+    name: 'Caldera Crossfire',
+    biome: 'volcano',
+    subtitle: 'Magma Caldera',
+    hint: 'Aim the Vortex through the portal ring to leap clean over the lava canyon!',
+    totalFish: 72,
+    quota: 50,
+    star2: 60,
+    star3: 68,
+    timeBonusSec: 70,
+    waterLineY: WATER_LINE_Y,
+    spawners: [
+      { x: 145, y: 58, fishCount: 72, waterRate: 38, fishRate: 5.0, spreadX: 34, initialBurst: true },
+    ],
+    safeZones: [{ x: 700, width: 220 }],
+    terrain: [
+      { kind: 'poly', points: [[0, 110], [110, 140], [260, 260], [0, 285]], mat: MAT_ROCK },
+      { kind: 'rect', x: 220, y: 205, w: 42, h: 66, mat: MAT_DIRT, rounded: true },
+      // Solid dividing volcanic spire
+      { kind: 'poly', points: [[465, 110], [535, 110], [555, 560], [445, 560]], mat: MAT_ROCK },
+      // Right landing shelf
+      { kind: 'capsule', x1: 600, y1: 310, x2: 885, y2: 365, r: 18, mat: MAT_ROCK },
+      { kind: 'rect', x: 745, y: 270, w: 44, h: 86, mat: MAT_DIRT, rounded: true },
+      { kind: 'poly', points: [[930, 145], [1000, 120], [1000, 560], [935, 560]], mat: MAT_ROCK },
+    ],
+    hazards: [
+      { id: 'h13-s1', type: 'shark', x: 240, y: 582, minX: 40, maxX: 425, speed: 135 },
+      { id: 'h13-g1', type: 'seagull', x: 320, y: 155, minX: 100, maxX: 440, speed: 155 },
+      { id: 'h13-g2', type: 'seagull', x: 760, y: 165, minX: 575, maxX: 910, speed: 165 },
+      { id: 'h13-b1', type: 'bug', x: 710, y: 270, minX: 605, maxX: 880, speed: 135 },
+    ],
+    boulders: [],
+    clouds: [
+      { id: 'cl13-1', x: 320, y: 255, radius: 42, stormy: true },
+      { id: 'cl13-2', x: 720, y: 225, radius: 40, stormy: true },
+    ],
+    geysers: [
+      { x: 330, y: 500, width: 64, height: 165, strength: 560, cyclePeriod: 3.4 },
+    ],
+    switches: [],
+    lavaPools: [
+      { id: 'lava13-1', x: 160, y: 460, w: 230, h: 24 },
+      { id: 'lava13-2', x: 605, y: 455, w: 95, h: 22 },
+    ],
+    teleporters: [
+      { id: 'tp13-1', inX: 365, inY: 345, outX: 645, outY: 205, radius: 34, color: '#fb923c' },
+    ],
+    coins: coinArc('c13a', 710, 260, 120, 35, 6, Math.PI, 0),
+    tools: { bomb: 5, fan: 4, vortex: 4, harpoon: 6, freeze: 4, plant: 4, net: 3 },
+  },
+
+  // 14. MAGMA THRONE — Magma Caldera Boss
+  {
+    id: 14,
+    name: 'Magma Throne',
+    biome: 'volcano',
+    subtitle: 'Magma Caldera',
+    hint: 'Freeze the lava throne, blast both plugs, and defend the center with Harpoons!',
+    totalFish: 85,
+    quota: 58,
+    star2: 70,
+    star3: 79,
+    timeBonusSec: 75,
+    waterLineY: WATER_LINE_Y,
+    spawners: [
+      { x: 160, y: 56, fishCount: 43, waterRate: 30, fishRate: 4.5, spreadX: 36, initialBurst: true },
+      { x: 840, y: 56, fishCount: 42, waterRate: 30, fishRate: 4.5, spreadX: 36, initialBurst: true },
+    ],
+    safeZones: [{ x: 390, width: 220 }],
+    terrain: [
+      { kind: 'capsule', x1: 20, y1: 185, x2: 375, y2: 265, r: 18, mat: MAT_ROCK },
+      { kind: 'capsule', x1: 980, y1: 185, x2: 625, y2: 265, r: 18, mat: MAT_ROCK },
+      { kind: 'rect', x: 348, y: 205, w: 46, h: 74, mat: MAT_DIRT, rounded: true },
+      { kind: 'rect', x: 606, y: 205, w: 46, h: 74, mat: MAT_DIRT, rounded: true },
+      // Lava-ringed central crown bowl
+      { kind: 'poly', points: [[340, 355], [470, 395], [470, 425], [320, 385]], mat: MAT_DIRT },
+      { kind: 'poly', points: [[660, 355], [530, 395], [530, 425], [680, 385]], mat: MAT_DIRT },
+      { kind: 'rect', x: 0, y: 250, w: 72, h: 310, mat: MAT_ROCK },
+      { kind: 'rect', x: 928, y: 250, w: 72, h: 310, mat: MAT_ROCK },
+    ],
+    hazards: [
+      { id: 'h14-s1', type: 'shark', x: 200, y: 582, minX: 84, maxX: 375, speed: 145 },
+      { id: 'h14-s2', type: 'shark', x: 800, y: 582, minX: 625, maxX: 916, speed: 145 },
+      { id: 'h14-p1', type: 'piranha', x: 290, y: 315, minX: 165, maxX: 385, speed: 105, dormant: true },
+      { id: 'h14-p2', type: 'piranha', x: 710, y: 315, minX: 615, maxX: 835, speed: 105, dormant: true },
+      { id: 'h14-g1', type: 'seagull', x: 500, y: 155, minX: 120, maxX: 880, speed: 170 },
+    ],
+    boulders: [
+      { id: 'b14-1', x: 250, y: 170, radius: 22 },
+      { id: 'b14-2', x: 750, y: 170, radius: 22 },
+    ],
+    clouds: [
+      { id: 'cl14-1', x: 500, y: 210, radius: 44, stormy: true },
+    ],
+    geysers: [
+      { x: 185, y: 500, width: 58, height: 150, strength: 540, cyclePeriod: 3.5 },
+      { x: 815, y: 500, width: 58, height: 150, strength: 540, cyclePeriod: 3.5, phaseOffset: 1.75 },
+    ],
+    switches: [
+      {
+        id: 'sw14-1',
+        type: 'wind',
+        x: 500,
+        y: 280,
+        gateRect: { x: 472, y: 372, w: 56, h: 42 },
+        threshold: 6,
+      },
+    ],
+    lavaPools: [
+      { id: 'lava14-1', x: 120, y: 420, w: 155, h: 24 },
+      { id: 'lava14-2', x: 725, y: 420, w: 155, h: 24 },
+    ],
+    currents: [
+      { id: 'cur14-1', x: 180, y: 292, w: 145, h: 40, vx: 320, vy: 55 },
+      { id: 'cur14-2', x: 675, y: 292, w: 145, h: 40, vx: -320, vy: 55 },
+    ],
+    coins: coinArc('c14a', 500, 320, 155, 42, 7, Math.PI, 0),
+    tools: { bomb: 6, plant: 5, harpoon: 7, fan: 4, freeze: 5, vortex: 3, net: 3 },
+  },
+
+  // 15. TEMPLE CISTERN — Biolume Jungle
+  {
+    id: 15,
+    name: 'Temple Cistern',
+    biome: 'jungle',
+    subtitle: 'Biolume Jungle',
+    hint: 'Ride the glowing emerald currents through the twin temple portals!',
+    totalFish: 75,
+    quota: 52,
+    star2: 63,
+    star3: 70,
+    timeBonusSec: 70,
+    waterLineY: WATER_LINE_Y,
+    spawners: [
+      { x: 500, y: 56, fishCount: 75, waterRate: 38, fishRate: 5.0, spreadX: 52, initialBurst: true },
+    ],
+    safeZones: [
+      { x: 120, width: 170 },
+      { x: 710, width: 170 },
+    ],
+    terrain: [
+      { kind: 'poly', points: [[340, 200], [500, 255], [660, 200], [660, 232], [500, 286], [340, 232]], mat: MAT_DIRT },
+      // Ancient vertical temple pillars
+      { kind: 'rect', x: 315, y: 280, w: 40, h: 280, mat: MAT_ROCK },
+      { kind: 'rect', x: 645, y: 280, w: 40, h: 280, mat: MAT_ROCK },
+      // Side vine shelves
+      { kind: 'capsule', x1: 60, y1: 310, x2: 295, y2: 365, r: 16, mat: MAT_DIRT },
+      { kind: 'capsule', x1: 940, y1: 310, x2: 705, y2: 365, r: 16, mat: MAT_DIRT },
+      { kind: 'rect', x: 40, y: 40, w: 50, h: 520, mat: MAT_ROCK },
+      { kind: 'rect', x: 910, y: 40, w: 50, h: 520, mat: MAT_ROCK },
+    ],
+    hazards: [
+      { id: 'h15-s1', type: 'shark', x: 500, y: 582, minX: 365, maxX: 635, speed: 135 },
+      { id: 'h15-p1', type: 'piranha', x: 195, y: 315, minX: 110, maxX: 290, speed: 95, dormant: true },
+      { id: 'h15-p2', type: 'piranha', x: 805, y: 315, minX: 710, maxX: 890, speed: 95, dormant: true },
+      { id: 'h15-b1', type: 'bug', x: 500, y: 175, minX: 220, maxX: 780, speed: 145 },
+    ],
+    boulders: [],
+    clouds: [{ id: 'cl15-1', x: 500, y: 355, radius: 42, stormy: true }],
+    geysers: [],
+    switches: [],
+    teleporters: [
+      { id: 'tp15-1', inX: 415, inY: 425, outX: 185, outY: 205, radius: 34, color: '#2dd4bf' },
+      { id: 'tp15-2', inX: 585, inY: 425, outX: 815, outY: 205, radius: 34, color: '#34d399' },
+    ],
+    currents: [
+      { id: 'cur15-1', x: 365, y: 295, w: 120, h: 48, vx: -120, vy: 280 },
+      { id: 'cur15-2', x: 515, y: 295, w: 120, h: 48, vx: 120, vy: 280 },
+    ],
+    coins: coinArc('c15a', 500, 325, 100, 28, 6, Math.PI, 0),
+    tools: { bomb: 5, plant: 5, harpoon: 6, fan: 3, freeze: 3, vortex: 3, net: 4 },
+  },
+
+  // 16. CANOPY LABYRINTH — Biolume Jungle
+  {
+    id: 16,
+    name: 'Canopy Labyrinth',
+    biome: 'jungle',
+    subtitle: 'Biolume Jungle',
+    hint: 'Carve the mossy zigzag ruins and watch out for waking piranhas!',
+    totalFish: 80,
+    quota: 56,
+    star2: 67,
+    star3: 75,
+    timeBonusSec: 75,
+    waterLineY: WATER_LINE_Y,
+    spawners: [
+      { x: 160, y: 56, fishCount: 80, waterRate: 40, fishRate: 5.2, spreadX: 34, initialBurst: true },
+    ],
+    safeZones: [{ x: 710, width: 220 }],
+    terrain: [
+      // Triple zigzag ancient ruins
+      { kind: 'capsule', x1: 0, y1: 180, x2: 590, y2: 230, r: 16, mat: MAT_ROCK },
+      { kind: 'rect', x: 550, y: 175, w: 46, h: 66, mat: MAT_DIRT, rounded: true },
+      { kind: 'capsule', x1: 990, y1: 290, x2: 330, y2: 345, r: 16, mat: MAT_ROCK },
+      { kind: 'rect', x: 320, y: 285, w: 46, h: 72, mat: MAT_DIRT, rounded: true },
+      { kind: 'capsule', x1: 0, y1: 420, x2: 660, y2: 470, r: 16, mat: MAT_ROCK },
+      { kind: 'rect', x: 635, y: 405, w: 46, h: 72, mat: MAT_DIRT, rounded: true },
+      { kind: 'rect', x: 940, y: 100, w: 60, h: 460, mat: MAT_ROCK },
+    ],
+    hazards: [
+      { id: 'h16-b1', type: 'bug', x: 400, y: 175, minX: 160, maxX: 700, speed: 150 },
+      { id: 'h16-b2', type: 'bug', x: 620, y: 295, minX: 350, maxX: 890, speed: 160 },
+      { id: 'h16-p1', type: 'piranha', x: 480, y: 425, minX: 250, maxX: 620, speed: 110, dormant: true },
+      { id: 'h16-s1', type: 'shark', x: 350, y: 582, minX: 40, maxX: 685, speed: 140 },
+    ],
+    boulders: [],
+    clouds: [],
+    geysers: [],
+    switches: [],
+    currents: [
+      { id: 'cur16-1', x: 240, y: 148, w: 280, h: 36, vx: 380, vy: 20 },
+      { id: 'cur16-2', x: 430, y: 266, w: 280, h: 36, vx: -380, vy: 20 },
+      { id: 'cur16-3', x: 260, y: 388, w: 320, h: 36, vx: 380, vy: 20 },
+    ],
+    coins: coinArc('c16a', 520, 290, 180, 50, 7, Math.PI, 0),
+    tools: { bomb: 7, plant: 5, harpoon: 8, fan: 3, freeze: 3, vortex: 2, net: 3 },
+  },
+
+  // 17. SPORE AMBUSH — Biolume Jungle
+  {
+    id: 17,
+    name: 'Spore Ambush',
+    biome: 'jungle',
+    subtitle: 'Biolume Jungle',
+    hint: 'Clear the storm clouds with Fans & Harpoon the swarm before releasing the school!',
+    totalFish: 82,
+    quota: 58,
+    star2: 69,
+    star3: 77,
+    timeBonusSec: 75,
+    waterLineY: WATER_LINE_Y,
+    spawners: [
+      { x: 500, y: 56, fishCount: 82, waterRate: 40, fishRate: 5.2, spreadX: 48, initialBurst: true },
+    ],
+    safeZones: [{ x: 380, width: 240 }],
+    terrain: [
+      { kind: 'capsule', x1: 180, y1: 195, x2: 430, y2: 245, r: 16, mat: MAT_ROCK },
+      { kind: 'capsule', x1: 820, y1: 195, x2: 570, y2: 245, r: 16, mat: MAT_ROCK },
+      { kind: 'rect', x: 425, y: 220, w: 150, h: 36, mat: MAT_DIRT, rounded: true },
+      // Twin temple arches
+      { kind: 'circle', cx: 340, cy: 365, r: 34, mat: MAT_ROCK },
+      { kind: 'circle', cx: 660, cy: 365, r: 34, mat: MAT_ROCK },
+      { kind: 'capsule', x1: 80, y1: 350, x2: 330, y2: 465, r: 18, mat: MAT_DIRT },
+      { kind: 'capsule', x1: 920, y1: 350, x2: 670, y2: 465, r: 18, mat: MAT_DIRT },
+      { kind: 'rect', x: 0, y: 120, w: 72, h: 440, mat: MAT_ROCK },
+      { kind: 'rect', x: 928, y: 120, w: 72, h: 440, mat: MAT_ROCK },
+    ],
+    hazards: [
+      { id: 'h17-b1', type: 'bug', x: 250, y: 295, minX: 110, maxX: 450, speed: 165 },
+      { id: 'h17-b2', type: 'bug', x: 750, y: 295, minX: 550, maxX: 890, speed: 165 },
+      { id: 'h17-g1', type: 'seagull', x: 500, y: 155, minX: 120, maxX: 880, speed: 165 },
+      { id: 'h17-s1', type: 'shark', x: 200, y: 582, minX: 84, maxX: 355, speed: 145 },
+      { id: 'h17-s2', type: 'shark', x: 800, y: 582, minX: 645, maxX: 916, speed: 145 },
+    ],
+    boulders: [],
+    clouds: [
+      { id: 'cl17-1', x: 350, y: 290, radius: 42, stormy: true },
+      { id: 'cl17-2', x: 500, y: 330, radius: 44, stormy: true },
+      { id: 'cl17-3', x: 650, y: 290, radius: 42, stormy: true },
+    ],
+    geysers: [
+      { x: 500, y: 495, width: 64, height: 150, strength: 520, cyclePeriod: 3.6 },
+    ],
+    switches: [],
+    coins: coinArc('c17a', 500, 290, 160, 40, 7, Math.PI, 0),
+    tools: { bomb: 5, plant: 5, harpoon: 9, fan: 5, freeze: 3, vortex: 2, net: 3 },
+  },
+
+  // 18. JADE CROWN — Biolume Jungle Boss
+  {
+    id: 18,
+    name: 'Jade Crown',
+    biome: 'jungle',
+    subtitle: 'Biolume Jungle',
+    hint: 'Coordinate both boulder drops and the portal whirlpools to crown the school!',
+    totalFish: 90,
+    quota: 64,
+    star2: 76,
+    star3: 84,
+    timeBonusSec: 80,
+    waterLineY: WATER_LINE_Y,
+    spawners: [
+      { x: 180, y: 54, fishCount: 30, waterRate: 26, fishRate: 4.0, spreadX: 30, initialBurst: true },
+      { x: 500, y: 54, fishCount: 30, waterRate: 26, fishRate: 4.0, spreadX: 30, initialBurst: true },
+      { x: 820, y: 54, fishCount: 30, waterRate: 26, fishRate: 4.0, spreadX: 30, initialBurst: true },
+    ],
+    safeZones: [{ x: 375, width: 250 }],
+    terrain: [
+      { kind: 'capsule', x1: 60, y1: 190, x2: 330, y2: 245, r: 16, mat: MAT_DIRT },
+      { kind: 'capsule', x1: 940, y1: 190, x2: 670, y2: 245, r: 16, mat: MAT_DIRT },
+      { kind: 'rect', x: 430, y: 205, w: 140, h: 28, mat: MAT_DIRT, rounded: true },
+      // Carved lower jade funnel
+      { kind: 'poly', points: [[150, 385], [355, 455], [355, 488], [130, 420]], mat: MAT_ROCK },
+      { kind: 'poly', points: [[850, 385], [645, 455], [645, 488], [870, 420]], mat: MAT_ROCK },
+      { kind: 'rect', x: 0, y: 240, w: 68, h: 320, mat: MAT_ROCK },
+      { kind: 'rect', x: 932, y: 240, w: 68, h: 320, mat: MAT_ROCK },
+    ],
+    hazards: [
+      { id: 'h18-s1', type: 'shark', x: 185, y: 582, minX: 80, maxX: 350, speed: 150 },
+      { id: 'h18-s2', type: 'shark', x: 815, y: 582, minX: 650, maxX: 920, speed: 150 },
+      { id: 'h18-p1', type: 'piranha', x: 265, y: 390, minX: 160, maxX: 345, speed: 110, dormant: true },
+      { id: 'h18-p2', type: 'piranha', x: 735, y: 390, minX: 655, maxX: 840, speed: 110, dormant: true },
+      { id: 'h18-b1', type: 'bug', x: 500, y: 150, minX: 150, maxX: 850, speed: 170 },
+    ],
+    boulders: [
+      { id: 'b18-1', x: 350, y: 222, radius: 22 },
+      { id: 'b18-2', x: 650, y: 222, radius: 22 },
+    ],
+    clouds: [
+      { id: 'cl18-1', x: 350, y: 315, radius: 40, stormy: true },
+      { id: 'cl18-2', x: 650, y: 315, radius: 40, stormy: true },
+    ],
+    geysers: [],
+    switches: [
+      {
+        id: 'sw18-1',
+        type: 'water',
+        x: 500,
+        y: 300,
+        gateRect: { x: 465, y: 380, w: 70, h: 36 },
+        threshold: 8,
+      },
+    ],
+    teleporters: [
+      { id: 'tp18-1', inX: 120, inY: 320, outX: 480, outY: 295, radius: 32, color: '#2dd4bf' },
+      { id: 'tp18-2', inX: 880, inY: 320, outX: 520, outY: 295, radius: 32, color: '#34d399' },
+    ],
+    coins: coinArc('c18a', 500, 310, 180, 48, 8, Math.PI, 0),
+    tools: { bomb: 6, plant: 6, harpoon: 8, fan: 5, freeze: 4, vortex: 3, net: 4 },
+  },
+
+  // 19. PEARL TRENCH — Abyssal Coral Kingdom
+  {
+    id: 19,
+    name: 'Pearl Trench',
+    biome: 'coral',
+    subtitle: 'Coral Kingdom',
+    hint: 'Use speed currents and Freeze ice bridges to clear the double coral arches!',
+    totalFish: 85,
+    quota: 62,
+    star2: 73,
+    star3: 80,
+    timeBonusSec: 75,
+    waterLineY: WATER_LINE_Y,
+    spawners: [
+      { x: 165, y: 56, fishCount: 85, waterRate: 42, fishRate: 5.4, spreadX: 36, initialBurst: true },
+    ],
+    safeZones: [{ x: 700, width: 215 }],
+    terrain: [
+      { kind: 'poly', points: [[0, 110], [110, 165], [240, 260], [0, 285]], mat: MAT_ROCK },
+      { kind: 'rect', x: 222, y: 210, w: 38, h: 68, mat: MAT_DIRT, rounded: true },
+      // Deep sculpted coral reef arches
+      { kind: 'circle', cx: 390, cy: 360, r: 46, mat: MAT_ROCK },
+      { kind: 'circle', cx: 565, cy: 245, r: 44, mat: MAT_ROCK },
+      { kind: 'capsule', x1: 315, y1: 420, x2: 740, y2: 465, r: 16, mat: MAT_DIRT },
+      { kind: 'rect', x: 925, y: 120, w: 75, h: 440, mat: MAT_ROCK },
+    ],
+    hazards: [
+      { id: 'h19-s1', type: 'shark', x: 350, y: 582, minX: 40, maxX: 675, speed: 150 },
+      { id: 'h19-p1', type: 'piranha', x: 475, y: 395, minX: 345, maxX: 660, speed: 115, dormant: true },
+      { id: 'h19-g1', type: 'seagull', x: 520, y: 135, minX: 200, maxX: 880, speed: 175 },
+    ],
+    boulders: [],
+    clouds: [{ id: 'cl19-1', x: 480, y: 175, radius: 42, stormy: true }],
+    geysers: [
+      { x: 315, y: 500, width: 58, height: 155, strength: 580, cyclePeriod: 3.2 },
+      { x: 645, y: 500, width: 58, height: 155, strength: 580, cyclePeriod: 3.2, phaseOffset: 1.6 },
+    ],
+    switches: [],
+    currents: [
+      { id: 'cur19-1', x: 250, y: 265, w: 225, h: 44, vx: 360, vy: 20 },
+      { id: 'cur19-2', x: 520, y: 345, w: 225, h: 44, vx: 380, vy: 20 },
+    ],
+    teleporters: [
+      { id: 'tp19-1', inX: 655, inY: 425, outX: 795, outY: 225, radius: 34, color: '#e879f9' },
+    ],
+    coins: coinArc('c19a', 520, 320, 170, 50, 7, Math.PI, 0),
+    tools: { bomb: 6, plant: 5, freeze: 5, harpoon: 7, fan: 4, vortex: 3, net: 4 },
+  },
+
+  // 20. REEF CITADEL — Abyssal Coral Kingdom
+  {
+    id: 20,
+    name: 'Reef Citadel',
+    biome: 'coral',
+    subtitle: 'Coral Kingdom',
+    hint: 'Activate BOTH switches (water + wind) to drop the dual citadel gates!',
+    totalFish: 90,
+    quota: 66,
+    star2: 78,
+    star3: 85,
+    timeBonusSec: 80,
+    waterLineY: WATER_LINE_Y,
+    spawners: [
+      { x: 240, y: 54, fishCount: 45, waterRate: 30, fishRate: 4.5, spreadX: 38, initialBurst: true },
+      { x: 760, y: 54, fishCount: 45, waterRate: 30, fishRate: 4.5, spreadX: 38, initialBurst: true },
+    ],
+    safeZones: [{ x: 390, width: 220 }],
+    terrain: [
+      { kind: 'capsule', x1: 20, y1: 185, x2: 395, y2: 265, r: 18, mat: MAT_ROCK },
+      { kind: 'capsule', x1: 980, y1: 185, x2: 605, y2: 265, r: 18, mat: MAT_ROCK },
+      { kind: 'rect', x: 365, y: 215, w: 42, h: 72, mat: MAT_DIRT, rounded: true },
+      { kind: 'rect', x: 593, y: 215, w: 42, h: 72, mat: MAT_DIRT, rounded: true },
+      // Citadel vault walls
+      { kind: 'rect', x: 340, y: 315, w: 34, h: 120, mat: MAT_ROCK },
+      { kind: 'rect', x: 626, y: 315, w: 34, h: 120, mat: MAT_ROCK },
+      { kind: 'rect', x: 340, y: 425, w: 320, h: 24, mat: MAT_ROCK },
+      { kind: 'rect', x: 0, y: 240, w: 66, h: 320, mat: MAT_ROCK },
+      { kind: 'rect', x: 934, y: 240, w: 66, h: 320, mat: MAT_ROCK },
+    ],
+    hazards: [
+      { id: 'h20-s1', type: 'shark', x: 200, y: 582, minX: 80, maxX: 370, speed: 155 },
+      { id: 'h20-s2', type: 'shark', x: 800, y: 582, minX: 630, maxX: 920, speed: 155 },
+      { id: 'h20-p1', type: 'piranha', x: 500, y: 380, minX: 385, maxX: 615, speed: 115, dormant: true },
+      { id: 'h20-b1', type: 'bug', x: 250, y: 170, minX: 110, maxX: 430, speed: 155 },
+      { id: 'h20-b2', type: 'bug', x: 750, y: 170, minX: 570, maxX: 890, speed: 155 },
+    ],
+    boulders: [],
+    clouds: [{ id: 'cl20-1', x: 500, y: 205, radius: 42, stormy: true }],
+    geysers: [],
+    switches: [
+      {
+        id: 'sw20-1',
+        type: 'water',
+        x: 410,
+        y: 350,
+        gateRect: { x: 468, y: 420, w: 32, h: 34 },
+        threshold: 7,
+      },
+      {
+        id: 'sw20-2',
+        type: 'wind',
+        x: 590,
+        y: 350,
+        gateRect: { x: 500, y: 420, w: 32, h: 34 },
+        threshold: 6,
+      },
+    ],
+    currents: [
+      { id: 'cur20-1', x: 180, y: 288, w: 150, h: 42, vx: 340, vy: 50 },
+      { id: 'cur20-2', x: 670, y: 288, w: 150, h: 42, vx: -340, vy: 50 },
+    ],
+    coins: coinArc('c20a', 500, 310, 120, 42, 7, Math.PI, 0),
+    tools: { bomb: 6, plant: 5, harpoon: 8, fan: 5, freeze: 4, vortex: 3, net: 3 },
+  },
+
+  // 21. TRENCH TEMPEST — Abyssal Coral Kingdom
+  {
+    id: 21,
+    name: 'Trench Tempest',
+    biome: 'coral',
+    subtitle: 'Coral Kingdom',
+    hint: 'Four storm clouds block the reef—blow them clear and bounce fish across!',
+    totalFish: 95,
+    quota: 70,
+    star2: 82,
+    star3: 90,
+    timeBonusSec: 80,
+    waterLineY: WATER_LINE_Y,
+    spawners: [
+      { x: 500, y: 52, fishCount: 95, waterRate: 44, fishRate: 5.8, spreadX: 54, initialBurst: true },
+    ],
+    safeZones: [
+      { x: 110, width: 165 },
+      { x: 725, width: 165 },
+    ],
+    terrain: [
+      { kind: 'poly', points: [[340, 195], [500, 250], [660, 195], [660, 226], [500, 282], [340, 226]], mat: MAT_DIRT },
+      { kind: 'circle', cx: 500, cy: 405, r: 42, mat: MAT_ROCK },
+      { kind: 'capsule', x1: 120, y1: 350, x2: 335, y2: 430, r: 16, mat: MAT_DIRT },
+      { kind: 'capsule', x1: 880, y1: 350, x2: 665, y2: 430, r: 16, mat: MAT_DIRT },
+      { kind: 'rect', x: 0, y: 120, w: 66, h: 440, mat: MAT_ROCK },
+      { kind: 'rect', x: 934, y: 120, w: 66, h: 440, mat: MAT_ROCK },
+    ],
+    hazards: [
+      { id: 'h21-s1', type: 'shark', x: 500, y: 582, minX: 295, maxX: 705, speed: 165 },
+      { id: 'h21-g1', type: 'seagull', x: 260, y: 155, minX: 90, maxX: 520, speed: 175 },
+      { id: 'h21-g2', type: 'seagull', x: 740, y: 155, minX: 480, maxX: 910, speed: 175 },
+      { id: 'h21-b1', type: 'bug', x: 350, y: 315, minX: 120, maxX: 470, speed: 165 },
+      { id: 'h21-b2', type: 'bug', x: 650, y: 315, minX: 530, maxX: 880, speed: 165 },
+    ],
+    boulders: [{ id: 'b21-1', x: 500, y: 185, radius: 24 }],
+    clouds: [
+      { id: 'cl21-1', x: 235, y: 240, radius: 42, stormy: true },
+      { id: 'cl21-2', x: 385, y: 300, radius: 40, stormy: true },
+      { id: 'cl21-3', x: 615, y: 300, radius: 40, stormy: true },
+      { id: 'cl21-4', x: 765, y: 240, radius: 42, stormy: true },
+    ],
+    geysers: [
+      { x: 365, y: 500, width: 62, height: 155, strength: 580, cyclePeriod: 3.1 },
+      { x: 635, y: 500, width: 62, height: 155, strength: 580, cyclePeriod: 3.1, phaseOffset: 1.55 },
+    ],
+    switches: [],
+    teleporters: [
+      { id: 'tp21-1', inX: 500, inY: 325, outX: 195, outY: 205, radius: 34, color: '#f472b6' },
+    ],
+    lavaPools: [],
+    currents: [
+      { id: 'cur21-1', x: 180, y: 290, w: 155, h: 42, vx: -360, vy: 50 },
+      { id: 'cur21-2', x: 665, y: 290, w: 155, h: 42, vx: 360, vy: 50 },
+    ],
+    coins: coinArc('c21a', 500, 325, 195, 50, 8, Math.PI, 0),
+    tools: { bomb: 7, plant: 6, harpoon: 9, fan: 6, freeze: 4, vortex: 4, net: 4 },
+  },
+
+  // 22. SOVEREIGN ABYSS — 100-FISH GRAND FINALE!
+  {
+    id: 22,
+    name: 'Sovereign Abyss',
+    biome: 'coral',
+    subtitle: 'Coral Kingdom',
+    hint: 'THE 100-FISH FINALE! Freeze lava, ride portals, trip the gate & defend every inch!',
+    totalFish: 100,
+    quota: 75,
+    star2: 88,
+    star3: 95,
+    timeBonusSec: 90,
+    waterLineY: WATER_LINE_Y,
+    spawners: [
+      { x: 165, y: 52, fishCount: 34, waterRate: 28, fishRate: 4.4, spreadX: 34, initialBurst: true },
+      { x: 500, y: 52, fishCount: 32, waterRate: 28, fishRate: 4.4, spreadX: 34, initialBurst: true },
+      { x: 835, y: 52, fishCount: 34, waterRate: 28, fishRate: 4.4, spreadX: 34, initialBurst: true },
+    ],
+    safeZones: [{ x: 370, width: 260 }],
+    terrain: [
+      { kind: 'capsule', x1: 20, y1: 185, x2: 335, y2: 245, r: 16, mat: MAT_ROCK },
+      { kind: 'capsule', x1: 980, y1: 185, x2: 665, y2: 245, r: 16, mat: MAT_ROCK },
+      { kind: 'rect', x: 300, y: 205, w: 42, h: 68, mat: MAT_DIRT, rounded: true },
+      { kind: 'rect', x: 658, y: 205, w: 42, h: 68, mat: MAT_DIRT, rounded: true },
+      { kind: 'rect', x: 432, y: 215, w: 136, h: 28, mat: MAT_DIRT, rounded: true },
+      // Grand funnel walls
+      { kind: 'poly', points: [[120, 380], [360, 458], [360, 488], [100, 415]], mat: MAT_ROCK },
+      { kind: 'poly', points: [[880, 380], [640, 458], [640, 488], [900, 415]], mat: MAT_ROCK },
+      { kind: 'rect', x: 0, y: 240, w: 62, h: 320, mat: MAT_ROCK },
+      { kind: 'rect', x: 938, y: 240, w: 62, h: 320, mat: MAT_ROCK },
+    ],
+    hazards: [
+      { id: 'h22-s1', type: 'shark', x: 180, y: 582, minX: 74, maxX: 350, speed: 170 },
+      { id: 'h22-s2', type: 'shark', x: 820, y: 582, minX: 650, maxX: 926, speed: 170 },
+      { id: 'h22-p1', type: 'piranha', x: 245, y: 375, minX: 140, maxX: 345, speed: 120, dormant: true },
+      { id: 'h22-p2', type: 'piranha', x: 755, y: 375, minX: 655, maxX: 860, speed: 120, dormant: true },
+      { id: 'h22-g1', type: 'seagull', x: 500, y: 140, minX: 100, maxX: 900, speed: 185 },
+      { id: 'h22-b1', type: 'bug', x: 310, y: 280, minX: 120, maxX: 460, speed: 170 },
+      { id: 'h22-b2', type: 'bug', x: 690, y: 280, minX: 540, maxX: 880, speed: 170 },
+    ],
+    boulders: [
+      { id: 'b22-1', x: 235, y: 165, radius: 22 },
+      { id: 'b22-2', x: 500, y: 180, radius: 24 },
+      { id: 'b22-3', x: 765, y: 165, radius: 22 },
+    ],
+    clouds: [
+      { id: 'cl22-1', x: 295, y: 315, radius: 42, stormy: true },
+      { id: 'cl22-2', x: 500, y: 300, radius: 42, stormy: true },
+      { id: 'cl22-3', x: 705, y: 315, radius: 42, stormy: true },
+    ],
+    geysers: [
+      { x: 195, y: 500, width: 58, height: 150, strength: 580, cyclePeriod: 3.2 },
+      { x: 805, y: 500, width: 58, height: 150, strength: 580, cyclePeriod: 3.2, phaseOffset: 1.6 },
+    ],
+    switches: [
+      {
+        id: 'sw22-1',
+        type: 'water',
+        x: 420,
+        y: 350,
+        gateRect: { x: 470, y: 382, w: 60, h: 36 },
+        threshold: 8,
+      },
+    ],
+    lavaPools: [
+      { id: 'lava22-1', x: 130, y: 425, w: 115, h: 20 },
+      { id: 'lava22-2', x: 755, y: 425, w: 115, h: 20 },
+    ],
+    teleporters: [
+      { id: 'tp22-1', inX: 110, inY: 325, outX: 465, outY: 290, radius: 32, color: '#38bdf8' },
+      { id: 'tp22-2', inX: 890, inY: 325, outX: 535, outY: 290, radius: 32, color: '#e879f9' },
+    ],
+    currents: [
+      { id: 'cur22-1', x: 170, y: 270, w: 145, h: 38, vx: 360, vy: 50 },
+      { id: 'cur22-2', x: 685, y: 270, w: 145, h: 38, vx: -360, vy: 50 },
+    ],
+    coins: coinArc('c22a', 500, 315, 200, 52, 9, Math.PI, 0),
+    tools: { bomb: 8, plant: 7, harpoon: 10, fan: 6, freeze: 6, vortex: 5, net: 5 },
+  },
 ];
 
 export function getLevelById(id: number): LevelDef {
@@ -646,7 +1338,14 @@ export function getLevelById(id: number): LevelDef {
 }
 
 export function createSurvivalLevel(wave: number): LevelDef {
-  const biomes: Array<'tropical' | 'canyon' | 'arctic'> = ['tropical', 'canyon', 'arctic'];
+  const biomes: Array<'tropical' | 'canyon' | 'arctic' | 'volcano' | 'jungle' | 'coral'> = [
+    'tropical',
+    'canyon',
+    'arctic',
+    'volcano',
+    'jungle',
+    'coral',
+  ];
   const biome = biomes[(wave - 1) % biomes.length];
   const fishCount = 60 + wave * 12;
   const shift = (wave % 2 === 0 ? -1 : 1) * 70;

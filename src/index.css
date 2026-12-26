@@ -66,35 +66,35 @@
 }
 
 /* Upright portrait mobile: ensure header sits cleanly BELOW notch/Dynamic Island
-   even when env(safe-area-inset-top) reports 0px in bookmarks/webviews.
+   across home screen, menus, and in-game even when env(safe-area-inset-top) reports 0px.
    (Sideways landscape is untouched since it already fits perfectly.) */
 @media (orientation: portrait) and (max-width: 767px) {
   .pt-safe {
-    padding-top: max(env(safe-area-inset-top, 0px), 44px);
+    padding-top: max(calc(env(safe-area-inset-top, 0px) + 16px), 68px);
   }
 
   .pb-safe {
-    padding-bottom: max(env(safe-area-inset-bottom, 0px), 20px);
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), 18px);
   }
 }
 
 @media (orientation: portrait) and (max-width: 767px) and (display-mode: standalone) {
   .pt-safe {
-    padding-top: max(env(safe-area-inset-top, 0px), 58px);
+    padding-top: max(calc(env(safe-area-inset-top, 0px) + 20px), 80px);
   }
 
   .pb-safe {
-    padding-bottom: max(env(safe-area-inset-bottom, 0px), 28px);
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), 24px);
   }
 }
 
 @media (orientation: portrait) and (max-width: 767px) {
   html.is-standalone .pt-safe {
-    padding-top: max(env(safe-area-inset-top, 0px), 58px);
+    padding-top: max(calc(env(safe-area-inset-top, 0px) + 20px), 80px);
   }
 
   html.is-standalone .pb-safe {
-    padding-bottom: max(env(safe-area-inset-bottom, 0px), 28px);
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), 24px);
   }
 }
 
@@ -210,30 +210,30 @@
 
 @media (orientation: portrait) and (max-width: 767px) {
   .title-top-spacer {
-    flex: 1.1 1 0%;
+    flex: 1 1 0%;
   }
 
   .title-bottom-spacer {
-    flex: 0.75 1 0%;
-    min-height: 2.75rem;
+    flex: 0 0 0.75rem;
+    min-height: 0.75rem;
   }
 
   .title-dock-title {
-    font-size: 2.15rem !important;
+    font-size: 1.9rem !important;
     letter-spacing: -0.025em;
   }
 
   .title-dock-sub {
-    font-size: 0.75rem !important;
+    font-size: 0.72rem !important;
   }
 
   .title-hero-card {
-    padding: 0.85rem 0.9rem 0.7rem;
-    border-radius: 1.25rem;
+    padding: 0.65rem 0.85rem 0.6rem;
+    border-radius: 1.15rem;
     background: linear-gradient(
       180deg,
-      rgba(4, 34, 46, 0.24) 0%,
-      rgba(3, 28, 38, 0.44) 100%
+      rgba(4, 34, 46, 0.22) 0%,
+      rgba(3, 28, 38, 0.46) 100%
     );
     border: 1px solid rgba(165, 243, 252, 0.18);
     backdrop-filter: blur(8px);
@@ -266,6 +266,28 @@
 
   .mp-desc {
     display: none;
+  }
+
+  .mp-host-panel {
+    padding: 0.45rem 0.65rem !important;
+    gap: 0.3rem !important;
+  }
+
+  .mp-host-control {
+    min-height: 30px !important;
+    padding-top: 0.25rem !important;
+    padding-bottom: 0.25rem !important;
+  }
+
+  .mp-host-input {
+    min-height: 28px !important;
+    padding-top: 0.2rem !important;
+    padding-bottom: 0.2rem !important;
+  }
+
+  .mp-host-submit {
+    min-height: 34px !important;
+    margin-top: 0.1rem;
   }
 
   .title-top-spacer {

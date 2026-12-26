@@ -14,6 +14,9 @@ import {
 import biomeTropicalImg from './assets/images/biome_tropical_sky_1798319770590.jpg';
 import biomeCanyonImg from './assets/images/biome_canyon_sky_1798319771499.jpg';
 import biomeArcticImg from './assets/images/biome_arctic_sky_1798319771677.jpg';
+import biomeVolcanoImg from './assets/images/biome_volcano_sky_1798323753676.jpg';
+import biomeJungleImg from './assets/images/biome_jungle_sky_1798323754893.jpg';
+import biomeCoralImg from './assets/images/biome_coral_sky_1798323755024.jpg';
 import { GameView, type MultiplayerGameSession } from './components/GameView';
 import { MultiplayerView } from './components/MultiplayerView';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -55,6 +58,7 @@ export function App() {
   const [mode, setMode] = useState<GameMode>('adventure');
   const [activeRoundId, setActiveRoundId] = useState<number>(1);
   const [survivalWave, setSurvivalWave] = useState<number>(1);
+  const [levelPack, setLevelPack] = useState<'classic' | 'pro'>('classic');
 
   // Instant login-free Global P2P Multiplayer State
   const myUid = useMemo(() => getOrCreatePlayerId(), []);
@@ -475,7 +479,7 @@ export function App() {
   }
 
   if (screen === 'LEVEL_SELECT') {
-    const biomes: Array<{
+    const classicBiomes: Array<{
       id: 'tropical' | 'canyon' | 'arctic';
       title: string;
       range: string;
@@ -485,6 +489,17 @@ export function App() {
       { id: 'canyon', title: 'Geyser Canyon', range: 'R5–7', img: biomeCanyonImg },
       { id: 'arctic', title: 'Aurora Glacier', range: 'R8–10', img: biomeArcticImg },
     ];
+    const proBiomes: Array<{
+      id: 'volcano' | 'jungle' | 'coral';
+      title: string;
+      range: string;
+      img: string;
+    }> = [
+      { id: 'volcano', title: 'Magma Caldera', range: 'R11–14', img: biomeVolcanoImg },
+      { id: 'jungle', title: 'Biolume Jungle', range: 'R15–18', img: biomeJungleImg },
+      { id: 'coral', title: 'Coral Kingdom', range: 'R19–22', img: biomeCoralImg },
+    ];
+    const biomes = levelPack === 'classic' ? classicBiomes : proBiomes;
 
     return (
       <div className="app-viewport bg-[#052930] text-white select-none">
@@ -528,14 +543,42 @@ export function App() {
               </span>
               <span className="hidden sm:inline-flex items-center gap-1 text-cyan-200">
                 <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-                {totalStars}/30
+                {totalStars}/{LEVELS.length * 3}
               </span>
             </div>
           </div>
         </header>
 
-        {/* Zero-scroll fit for ALL 10 rounds in both upright portrait & sideways landscape! */}
-        <main className="flex-1 min-h-0 max-w-6xl w-full mx-auto px-2.5 sm:px-4 py-2 sm:py-3 pb-safe pl-safe pr-safe flex flex-col overflow-hidden">
+        {/* Zero-scroll fit for ALL 22 rounds via Classic (1-10) & Pro (11-22) packs! */}
+        <main className="flex-1 min-h-0 max-w-6xl w-full mx-auto px-2.5 sm:px-4 py-1.5 sm:py-2.5 pb-safe pl-safe pr-safe flex flex-col gap-1.5 sm:gap-2 overflow-hidden">
+          <div className="shrink-0 grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#041f27]/90 border border-cyan-300/18">
+            <button
+              onClick={() => {
+                sound.click();
+                setLevelPack('classic');
+              }}
+              className={`min-h-[30px] sm:min-h-[34px] rounded-lg text-[11px] sm:text-xs font-display font-bold transition cursor-pointer whitespace-nowrap ${
+                levelPack === 'classic'
+                  ? 'bg-cyan-400 text-[#052930] shadow'
+                  : 'text-cyan-100/80 hover:text-white'
+              }`}
+            >
+              Classic (R1–10)
+            </button>
+            <button
+              onClick={() => {
+                sound.click();
+                setLevelPack('pro');
+              }}
+              className={`min-h-[30px] sm:min-h-[34px] rounded-lg text-[11px] sm:text-xs font-display font-bold transition cursor-pointer whitespace-nowrap ${
+                levelPack === 'pro'
+                  ? 'bg-gradient-to-r from-orange-400 to-rose-500 text-white shadow'
+                  : 'text-cyan-100/80 hover:text-white'
+              }`}
+            >
+              Pro Pack (R11–22)
+            </button>
+          </div>
           <div className="rounds-container flex-1 min-h-0">
             {biomes.map((biome) => {
               const group = LEVELS.filter((l) => l.biome === biome.id);
@@ -648,7 +691,7 @@ export function App() {
           <div className="inline-flex items-center gap-2.5 px-2.5 py-1 rounded-xl bg-black/30 border border-white/15 backdrop-blur-md text-[11px] font-mono-num font-bold text-white/95">
             <span className="inline-flex items-center gap-1">
               <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-              {totalStars}/30
+              {totalStars}/{LEVELS.length * 3}
             </span>
             <span className="inline-flex items-center gap-1 text-amber-300">
               <Coins className="w-3.5 h-3.5" />
@@ -684,8 +727,8 @@ export function App() {
           <h1 className="title-dock-title font-display text-2xl sm:text-4xl font-extrabold leading-none tracking-tight bg-gradient-to-b from-white via-cyan-50 to-cyan-200 bg-clip-text text-transparent drop-shadow-[0_3px_14px_rgba(2,20,28,0.92)]">
             Fish Down Stream
           </h1>
-          <p className="title-dock-sub mt-1.5 text-[11px] sm:text-xs font-semibold text-cyan-100/95 drop-shadow-[0_2px_6px_rgba(2,20,28,0.85)]">
-            10 Handcrafted Rounds · Fluid Physics Puzzle
+          <p className="title-dock-sub mt-1 text-[11px] sm:text-xs font-semibold text-cyan-100/95 drop-shadow-[0_2px_6px_rgba(2,20,28,0.85)]">
+            {LEVELS.length} Handcrafted Rounds · 6 Detailed Worlds
           </p>
 
           <div className="title-dock-actions mt-3 flex items-center justify-center gap-2.5">
