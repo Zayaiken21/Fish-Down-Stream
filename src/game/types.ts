@@ -417,6 +417,7 @@ export interface ActiveHazard extends HazardDef {
   jawOpen: number;
   groundAngle?: number;
   bubbleFloatTimer?: number;
+  baseY?: number;
 }
 
 export interface BoulderDef {

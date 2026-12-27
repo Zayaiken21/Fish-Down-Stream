@@ -672,8 +672,40 @@ export class DownstreamEngine {
 
     this.hazards = level.hazards.map((h) => {
       const scaledSpeed = h.speed * diffMeta.enemySpeedMult;
+      const minX = Math.min(h.minX, h.maxX);
+      const maxX = Math.max(h.minX, h.maxX);
+      let sx = Math.max(minX, Math.min(maxX, h.x));
+      let sy = h.y;
+
+      if (h.type === 'crab' || h.type === 'urchin') {
+        const offset = h.type === 'urchin' ? 12 : 8;
+        const surf = this.findSurfaceY(sx, sy, 52, 64);
+        if (surf !== -1) {
+          sy = surf - offset;
+        }
+      } else if (h.type !== 'shark' && this.isSolidAt(sx, sy)) {
+        // Nudge embedded swimming/flying creatures vertically to nearest clear space
+        let foundY = sy;
+        for (let d = 4; d <= 120; d += 4) {
+          if (sy - d >= 44 && !this.isSolidAt(sx, sy - d)) {
+            foundY = sy - d;
+            break;
+          }
+          if (sy + d <= level.waterLineY - 20 && !this.isSolidAt(sx, sy + d)) {
+            foundY = sy + d;
+            break;
+          }
+        }
+        sy = foundY;
+      }
+
       return {
         ...h,
+        x: sx,
+        y: sy,
+        baseY: sy,
+        minX,
+        maxX,
         speed: scaledSpeed,
         vx: scaledSpeed,
         vy: 0,
@@ -2640,10 +2672,46 @@ export class DownstreamEngine {
     }
   }
 
+  /** Find top surface pixel of solid terrain at x near y (open pixel above solid pixel). */
+  private findSurfaceY(x: number, y: number, scanUp = 18, scanDown = 28): number {
+    const start = Math.max(8, y - scanUp);
+    const end = Math.min(WORLD_H - 4, y + scanDown);
+    let prevSolid = this.isSolidAt(x, start - 2);
+    for (let cy = start; cy <= end; cy += 2) {
+      const solid = this.isSolidAt(x, cy);
+      if (solid && !prevSolid) return cy;
+      prevSolid = solid;
+    }
+    return -1;
+  }
+
+  private turnAroundIfClear(h: ActiveHazard, prevX: number, wallPad: number, checkY: number): boolean {
+    h.x = prevX;
+    const oppDir = h.facing >= 0 ? -1 : 1;
+    if (!this.isSolidAt(prevX + oppDir * wallPad, checkY)) {
+      h.facing = oppDir;
+      h.vx = oppDir * Math.abs(h.speed);
+      return true;
+    }
+    // Boxed in on both sides: pause calmly instead of jittering left/right
+    return false;
+  }
+
+  private applyZeroDriftBob(h: ActiveHazard, freq: number, amp: number, maxY: number) {
+    const baseY = h.baseY ?? h.y;
+    const targetY = Math.max(40, Math.min(maxY, baseY + Math.sin(h.phase * freq) * amp));
+    if (!this.isSolidAt(h.x, targetY)) {
+      h.y = targetY;
+    } else if (!this.isSolidAt(h.x, baseY)) {
+      h.y += (baseY - h.y) * 0.2;
+    }
+  }
+
   private updateHazards(dt: number) {
     const wl = this.level.waterLineY;
     for (const h of this.hazards) {
       if (!h.alive) continue;
+      if (h.baseY === undefined) h.baseY = h.y;
       h.phase += dt * 4.2;
       if (h.jawOpen > 0) h.jawOpen = Math.max(0, h.jawOpen - dt * 3.5);
 
@@ -2678,116 +2746,166 @@ export class DownstreamEngine {
         }
       }
 
-      // Patrol horizontally
-      const prevX = h.x;
-      h.x += h.vx * dt;
-      if (h.x <= h.minX) {
-        h.x = h.minX;
-        h.vx = Math.abs(h.speed);
-        h.facing = 1;
-      } else if (h.x >= h.maxX) {
-        h.x = h.maxX;
-        h.vx = -Math.abs(h.speed);
-        h.facing = -1;
-      }
+      // Ground walkers: crab & urchin (handle gravity if terrain is blasted away!)
+      if (h.type === 'crab' || h.type === 'urchin') {
+        const footOffset = h.type === 'urchin' ? 12 : 8;
+        const currGround = this.findSurfaceY(h.x, h.y, 20, 26);
 
-      // Realistic terrain-following & water-hugging motion!
-      if (h.type === 'crab') {
-        // Check wall ahead -> turn around cleanly
-        const wallAhead = this.isSolidAt(h.x + h.facing * 14, h.y - 6);
-        if (wallAhead) {
-          h.x = prevX;
-          h.vx = -h.vx;
-          h.facing = h.vx >= 0 ? 1 : -1;
+        if (currGround === -1) {
+          // Unsupported mid-air (e.g. bombed floor): fall cleanly under gravity until landing or splashing
+          h.vy = Math.min(360, h.vy + 460 * dt);
+          h.y += h.vy * dt;
+          const landGround = this.findSurfaceY(h.x, h.y, 14, 18);
+          if (landGround !== -1) {
+            h.y = landGround - footOffset;
+            h.baseY = h.y;
+            h.vy = 0;
+          } else if (h.y > wl + 22) {
+            this.spawnBurst(h.x, wl + 2, '#a5f3fc', 10, 'bubble');
+            h.alive = false;
+            continue;
+          }
+          if (h.type === 'urchin') {
+            h.groundAngle = (h.groundAngle ?? 0) + (h.vx / 26) * dt;
+          }
         } else {
-          // Probe downward to hug terrain slope & stop at cliff edges
-          let groundY = -1;
-          for (let dy = -16; dy <= 28; dy += 2) {
-            if (this.isSolidAt(h.x, h.y + dy)) {
-              groundY = h.y + dy;
-              break;
-            }
+          h.vy = 0;
+          const prevX = h.x;
+          h.x += h.vx * dt;
+          if (h.x <= h.minX) {
+            h.x = h.minX;
+            h.vx = Math.abs(h.speed);
+            h.facing = 1;
+          } else if (h.x >= h.maxX) {
+            h.x = h.maxX;
+            h.vx = -Math.abs(h.speed);
+            h.facing = -1;
           }
-          if (groundY !== -1) {
-            h.y += (groundY - 8 - h.y) * Math.min(1, dt * 14);
-            const norm = this.getTerrainNormal(h.x, groundY);
-            const targetAng = Math.atan2(norm.nx, -norm.ny) * 0.65;
-            h.groundAngle = (h.groundAngle ?? 0) + (targetAng - (h.groundAngle ?? 0)) * Math.min(1, dt * 10);
-            if (Math.random() < 0.08 && this.particles.length < 220) {
-              this.particles.push({
-                x: h.x - h.facing * 6,
-                y: groundY - 2,
-                vx: -h.facing * 18,
-                vy: -22,
-                life: 0.25,
-                maxLife: 0.25,
-                size: 2.2,
-                color: 'rgba(255, 255, 255, 0.5)',
-                kind: 'bubble',
-              });
-            }
+
+          const wallAhead = this.isSolidAt(h.x + h.facing * 14, h.y - 6);
+          if (wallAhead) {
+            this.turnAroundIfClear(h, prevX, 14, h.y - 6);
           } else {
-            // Turn back cleanly at ledge cliff edge
-            h.x = prevX;
-            h.vx = -h.vx;
-            h.facing = h.vx >= 0 ? 1 : -1;
+            const nextGround = this.findSurfaceY(h.x, h.y, 18, 28);
+            if (nextGround !== -1) {
+              h.y += (nextGround - footOffset - h.y) * Math.min(1, dt * 14);
+              h.baseY = h.y;
+              if (h.type === 'crab') {
+                const norm = this.getTerrainNormal(h.x, nextGround);
+                const targetAng = Math.atan2(norm.nx, -norm.ny) * 0.65;
+                h.groundAngle =
+                  (h.groundAngle ?? 0) + (targetAng - (h.groundAngle ?? 0)) * Math.min(1, dt * 10);
+                if (Math.random() < 0.08 && this.particles.length < 220) {
+                  this.particles.push({
+                    x: h.x - h.facing * 6,
+                    y: nextGround - 2,
+                    vx: -h.facing * 18,
+                    vy: -22,
+                    life: 0.25,
+                    maxLife: 0.25,
+                    size: 2.2,
+                    color: 'rgba(255, 255, 255, 0.5)',
+                    kind: 'bubble',
+                  });
+                }
+              }
+            } else {
+              // Turn cleanly at ledge cliff edge when floor still exists under previous position
+              const oppDir = h.facing >= 0 ? -1 : 1;
+              h.x = prevX;
+              if (this.findSurfaceY(prevX + oppDir * 6, h.y, 18, 28) !== -1) {
+                h.facing = oppDir;
+                h.vx = oppDir * Math.abs(h.speed);
+              }
+            }
+          }
+          if (h.type === 'urchin') {
+            h.groundAngle = (h.groundAngle ?? 0) + (h.vx / 22) * dt;
           }
         }
-      } else if (h.type === 'shark') {
-        // Ride the live ocean wave crest smoothly!
-        const waveY = wl + Math.sin(h.x * 0.032 + this.elapsed * 3.6) * 4.5;
-        h.y = waveY + 14;
-      } else if (h.type === 'piranha') {
-        // Bounce smoothly off solid terrain walls with tiny splash puffs
-        if (this.isSolidAt(h.x + h.facing * 16, h.y)) {
-          h.x = prevX;
-          h.vx = -h.vx;
-          h.facing = h.vx >= 0 ? 1 : -1;
-          this.spawnBurst(h.x, h.y, '#a5f3fc', 3, 'bubble');
+      } else {
+        // Swimmers & flyers patrol horizontally
+        const prevX = h.x;
+        h.x += h.vx * dt;
+        if (h.x <= h.minX) {
+          h.x = h.minX;
+          h.vx = Math.abs(h.speed);
+          h.facing = 1;
+        } else if (h.x >= h.maxX) {
+          h.x = h.maxX;
+          h.vx = -Math.abs(h.speed);
+          h.facing = -1;
         }
-        h.y += Math.sin(h.phase * 1.4) * 14 * dt;
-      } else if (h.type === 'urchin') {
-        // Rolls/hugs cave floor ledges smoothly like crabs
-        const wallAhead = this.isSolidAt(h.x + h.facing * 14, h.y - 6);
-        if (wallAhead) {
-          h.x = prevX;
-          h.vx = -h.vx;
-          h.facing = h.vx >= 0 ? 1 : -1;
+
+        if (h.type === 'shark') {
+          const waveY = wl + Math.sin(h.x * 0.032 + this.visualTime * 3.6) * 4.5;
+          if (this.isSolidAt(h.x + h.facing * 20, waveY + 14)) {
+            this.turnAroundIfClear(h, prevX, 20, waveY + 14);
+          }
+          h.y = waveY + 14;
+          h.baseY = h.y;
         } else {
-          let groundY = -1;
-          for (let dy = -16; dy <= 28; dy += 2) {
-            if (this.isSolidAt(h.x, h.y + dy)) {
-              groundY = h.y + dy;
-              break;
+          // If terrain dropped directly over creature's center, gently step upward to clear space
+          if (this.isSolidAt(h.x, h.y)) {
+            if (!this.isSolidAt(prevX, h.y)) {
+              h.x = prevX;
+            } else {
+              for (let d = 4; d <= 36; d += 4) {
+                if (h.y - d >= 40 && !this.isSolidAt(h.x, h.y - d)) {
+                  h.y -= d;
+                  h.baseY = h.y;
+                  break;
+                }
+                if (h.y + d <= wl - 18 && !this.isSolidAt(h.x, h.y + d)) {
+                  h.y += d;
+                  h.baseY = h.y;
+                  break;
+                }
+              }
             }
           }
-          if (groundY !== -1) {
-            h.y += (groundY - 12 - h.y) * Math.min(1, dt * 12);
-          } else {
-            h.x = prevX;
-            h.vx = -h.vx;
-            h.facing = h.vx >= 0 ? 1 : -1;
+
+          if (h.type === 'piranha') {
+            if (this.isSolidAt(h.x + h.facing * 15, h.y)) {
+              if (this.turnAroundIfClear(h, prevX, 15, h.y)) {
+                this.spawnBurst(h.x, h.y, '#a5f3fc', 3, 'bubble');
+              }
+            }
+            this.applyZeroDriftBob(h, 1.4, 8, wl - 18);
+          } else if (h.type === 'jelly') {
+            if (this.isSolidAt(h.x + h.facing * 14, h.y)) {
+              this.turnAroundIfClear(h, prevX, 14, h.y);
+            }
+            this.applyZeroDriftBob(h, 2.0, 14, wl - 20);
+          } else if (h.type === 'eel') {
+            if (this.isSolidAt(h.x + h.facing * 18, h.y)) {
+              this.turnAroundIfClear(h, prevX, 18, h.y);
+            }
+            this.applyZeroDriftBob(h, 2.4, 9, wl - 18);
+          } else if (h.type === 'seagull' || h.type === 'bug') {
+            if (this.isSolidAt(h.x + h.facing * 14, h.y)) {
+              this.turnAroundIfClear(h, prevX, 14, h.y);
+            }
+            this.applyZeroDriftBob(h, 1.3, 10, wl - 24);
           }
         }
-        h.groundAngle = (h.groundAngle ?? 0) + (h.vx / 22) * dt;
-      } else if (h.type === 'jelly') {
-        // Floats gracefully in a luminous sine wave inside caves
-        h.y += Math.sin(h.phase * 2.2) * 34 * dt;
-      } else if (h.type === 'eel') {
-        // Slithers horizontally through narrow crystal corridors
-        if (this.isSolidAt(h.x + h.facing * 20, h.y)) {
-          h.x = prevX;
-          h.vx = -h.vx;
-          h.facing = h.vx >= 0 ? 1 : -1;
-        }
-        h.y += Math.sin(h.phase * 2.6) * 16 * dt;
-      } else if (h.type === 'seagull' || h.type === 'bug') {
-        h.y += Math.sin(h.phase * 1.3) * 18 * dt;
       }
 
       // Playful bump/catch fish (Pearl Shielded fish bounce right off!)
       const eatRadius =
-        h.type === 'shark' ? 30 : h.type === 'crab' ? 22 : h.type === 'urchin' ? 22 : h.type === 'jelly' ? 24 : h.type === 'eel' ? 23 : h.type === 'piranha' ? 21 : 22;
+        h.type === 'shark'
+          ? 30
+          : h.type === 'crab'
+            ? 22
+            : h.type === 'urchin'
+              ? 22
+              : h.type === 'jelly'
+                ? 24
+                : h.type === 'eel'
+                  ? 23
+                  : h.type === 'piranha'
+                    ? 21
+                    : 22;
       for (const f of this.fish) {
         if (!f.alive || f.saved) continue;
         if (Math.hypot(f.x - h.x, f.y - h.y) < eatRadius) {
@@ -2802,7 +2920,11 @@ export class DownstreamEngine {
             sound.bubblePop();
           } else {
             h.jawOpen = 1;
-            this.killFish(f, h.type === 'crab' ? 'PINCHED!' : h.type === 'shark' ? 'BUBBLED!' : 'BOOPED!', '#a5f3fc');
+            this.killFish(
+              f,
+              h.type === 'crab' ? 'PINCHED!' : h.type === 'shark' ? 'BUBBLED!' : 'BOOPED!',
+              '#a5f3fc'
+            );
           }
           break;
         }
