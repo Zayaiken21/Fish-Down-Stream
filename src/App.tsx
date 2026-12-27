@@ -26,6 +26,8 @@ import { sound } from './game/audio';
 import { getOrCreatePlayerId, testConnection } from './game/firebase';
 import { createSurvivalLevel, getLevelById, LEVELS } from './game/levels';
 import {
+  fetchLobbyPlayersOnce,
+  fetchPublicLobbiesOnce,
   hostReturnToLobby,
   hostStartLobbyMatch,
   leaveHostedLobby,
@@ -33,6 +35,7 @@ import {
   subscribeLobby,
   subscribeLobbyPlayers,
   subscribePublicLobbies,
+  touchLobbyHeartbeat,
   updateMyLobbyPlayer,
 } from './game/p2p';
 import { getTotalStars, loadSave, persistSave } from './game/storage';
@@ -71,6 +74,7 @@ export function App() {
   const [remoteCursors, setRemoteCursors] = useState<Record<string, RemoteCursor>>({});
   const [lobbyError, setLobbyError] = useState<string | null>(null);
   const [inMultiplayerMatch, setInMultiplayerMatch] = useState(false);
+  const [refreshingLobbies, setRefreshingLobbies] = useState(false);
 
   const meshRef = useRef<P2PMeshManager | null>(null);
   const incomingCmdQueueRef = useRef<Array<{ cmd: PlayerCommand; color: string }>>([]);
@@ -203,16 +207,91 @@ export function App() {
     void testConnection();
   }, []);
 
-  // Subscribe to global public lobbies while browsing Multiplayer screen (no login needed!)
+  const handleRefreshLobbies = useCallback(async () => {
+    setRefreshingLobbies(true);
+    try {
+      const list = await fetchPublicLobbiesOnce();
+      setPublicLobbies(list);
+      setLobbyError(null);
+    } catch (err) {
+      setLobbyError(err instanceof Error ? err.message : 'Could not refresh lobbies.');
+    } finally {
+      setRefreshingLobbies(false);
+    }
+  }, []);
+
+  const handleResyncRoom = useCallback(() => {
+    if (!activeRoomCode) return;
+    void fetchLobbyPlayersOnce(activeRoomCode)
+      .then((list) => setLobbyPlayers(list))
+      .catch(() => {});
+    if (activeLobby?.hostId === myUid) {
+      void touchLobbyHeartbeat(activeRoomCode);
+    }
+    meshRef.current?.reconnectAllPeers();
+  }, [activeRoomCode, activeLobby?.hostId, myUid]);
+
+  // Subscribe to global public lobbies + 5s direct server poll & wake-up sync so ALL devices see new hosted games immediately!
   useEffect(() => {
     if (screen !== 'MULTIPLAYER' || activeRoomCode) {
       return;
     }
-    return subscribePublicLobbies(
-      (list) => setPublicLobbies(list),
-      (err) => setLobbyError(err.message)
+    let active = true;
+    void fetchPublicLobbiesOnce()
+      .then((list) => {
+        if (active) setPublicLobbies(list);
+      })
+      .catch(() => {});
+
+    const unsub = subscribePublicLobbies(
+      (list) => {
+        if (active) setPublicLobbies(list);
+      },
+      (err) => {
+        if (active) setLobbyError(err.message);
+      }
     );
+
+    const pollTimer = window.setInterval(() => {
+      void fetchPublicLobbiesOnce()
+        .then((list) => {
+          if (active) setPublicLobbies(list);
+        })
+        .catch(() => {});
+    }, 5000);
+
+    const onWake = () => {
+      if (document.visibilityState === 'visible') {
+        void fetchPublicLobbiesOnce()
+          .then((list) => {
+            if (active) setPublicLobbies(list);
+          })
+          .catch(() => {});
+      }
+    };
+    window.addEventListener('online', onWake);
+    document.addEventListener('visibilitychange', onWake);
+
+    return () => {
+      active = false;
+      unsub();
+      window.clearInterval(pollTimer);
+      window.removeEventListener('online', onWake);
+      document.removeEventListener('visibilitychange', onWake);
+    };
   }, [screen, activeRoomCode]);
+
+  // Host keepalive heartbeat: keeps hosted room fresh at the top of the Global Lobby list for every device
+  useEffect(() => {
+    if (!activeRoomCode || !activeLobby || activeLobby.hostId !== myUid) {
+      return;
+    }
+    void touchLobbyHeartbeat(activeRoomCode);
+    const hb = window.setInterval(() => {
+      void touchLobbyHeartbeat(activeRoomCode);
+    }, 20000);
+    return () => window.clearInterval(hb);
+  }, [activeRoomCode, activeLobby?.hostId, myUid]);
 
   // Subscribe to active lobby + players seat list
   useEffect(() => {
@@ -465,6 +544,9 @@ export function App() {
           }}
           onLeaveLobby={handleLeaveLobby}
           onHostLaunchMatch={handleHostLaunchMatch}
+          onRefreshLobbies={() => void handleRefreshLobbies()}
+          refreshingLobbies={refreshingLobbies}
+          onResyncRoom={handleResyncRoom}
           onBack={() => {
             if (activeLobby) {
               void leaveHostedLobby(activeLobby.roomCode, activeLobby.hostId === myUid);

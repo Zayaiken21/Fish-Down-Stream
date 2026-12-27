@@ -8,6 +8,7 @@ import {
   Lock,
   Play,
   Radio,
+  RefreshCw,
   Swords,
   Users,
   Wifi,
@@ -41,6 +42,9 @@ interface MultiplayerViewProps {
   onEnterLobby: (roomCode: string) => void;
   onLeaveLobby: () => void;
   onHostLaunchMatch: (roundId: number, matchMode: MatchMode) => void;
+  onRefreshLobbies: () => void;
+  refreshingLobbies: boolean;
+  onResyncRoom: () => void;
   onBack: () => void;
 }
 
@@ -72,6 +76,9 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
   onEnterLobby,
   onLeaveLobby,
   onHostLaunchMatch,
+  onRefreshLobbies,
+  refreshingLobbies,
+  onResyncRoom,
   onBack,
 }) => {
   const [nickname, setNickname] = useState<string>(() => loadSavedNickname());
@@ -214,6 +221,15 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
                       <Copy className="w-3.5 h-3.5" />
                     )}
                     {copied ? 'Copied' : 'Copy'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onResyncRoom}
+                    title="Refresh players & reconnect P2P"
+                    aria-label="Refresh room"
+                    className="min-h-[30px] min-w-[30px] rounded-lg bg-white/10 hover:bg-white/18 inline-flex items-center justify-center text-cyan-200 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
                   </button>
                   <span
                     className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
@@ -452,9 +468,23 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
                     <Globe className="w-4 h-4 text-cyan-300" />
                     Global Lobbies
                   </h2>
-                  <span className="text-[10px] font-mono-num font-bold text-emerald-300">
-                    {publicLobbies.length} Live
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-mono-num font-bold text-emerald-300">
+                      {publicLobbies.length} Live
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onRefreshLobbies}
+                      disabled={refreshingLobbies}
+                      aria-label="Refresh live lobbies"
+                      className="min-h-[28px] px-2 rounded-lg bg-white/10 hover:bg-white/18 border border-cyan-300/20 text-[10px] font-bold text-cyan-100 inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                    >
+                      <RefreshCw
+                        className={`w-3 h-3 ${refreshingLobbies ? 'animate-spin' : ''}`}
+                      />
+                      Refresh
+                    </button>
+                  </div>
                 </div>
 
                 {/* Quick nickname bar right inside browser for instant mobile join */}

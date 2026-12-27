@@ -5,6 +5,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
   increment,
   limit,
   onSnapshot,
@@ -96,24 +97,39 @@ function mapPlayerDoc(id: string, data: Record<string, unknown>): LobbyPlayerDoc
 
 // ---------- GLOBAL LOBBY DIRECTORY (FIRESTORE) ----------
 
+function processLobbyDocs(
+  docs: Array<{ id: string; data: () => unknown }>
+): LobbyDoc[] {
+  const now = Date.now();
+  const waitingCutoff = now - 45 * 60 * 1000; // Active hosted rooms stay fresh with 20s heartbeats
+  const playingCutoff = now - 3 * 60 * 60 * 1000;
+  return docs
+    .map((d) => mapLobbyDoc(d.id, d.data() as Record<string, unknown>))
+    .filter((l) => {
+      if (l.status === 'finished') return false;
+      const cutoff = l.status === 'waiting' ? waitingCutoff : playingCutoff;
+      // Allow slight clock skew so brand-new hosted rooms ALWAYS show immediately
+      return l.updatedAtMs >= cutoff || l.createdAtMs >= cutoff;
+    })
+    .sort((a, b) => {
+      if (a.status !== b.status) return a.status === 'waiting' ? -1 : 1;
+      if (b.updatedAtMs !== a.updatedAtMs) return b.updatedAtMs - a.updatedAtMs;
+      return b.createdAtMs - a.createdAtMs;
+    });
+}
+
 export function subscribePublicLobbies(
   onUpdate: (lobbies: LobbyDoc[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'lobbies';
-  const q = query(collection(db, path), where('isPublic', '==', true), limit(25));
+  // Use a generous cap (no composite index needed) so new hosted rooms are never hidden behind old ones
+  const q = query(collection(db, path), where('isPublic', '==', true), limit(100));
   return onSnapshot(
     q,
+    { includeMetadataChanges: false },
     (snap) => {
-      const cutoff = Date.now() - 3 * 60 * 60 * 1000;
-      const items = snap.docs
-        .map((d) => mapLobbyDoc(d.id, d.data() as Record<string, unknown>))
-        .filter((l) => l.updatedAtMs >= cutoff && l.status !== 'finished')
-        .sort((a, b) => {
-          if (a.status !== b.status) return a.status === 'waiting' ? -1 : 1;
-          return b.updatedAtMs - a.updatedAtMs;
-        });
-      onUpdate(items);
+      onUpdate(processLobbyDocs(snap.docs));
     },
     (error) => {
       try {
@@ -123,6 +139,61 @@ export function subscribePublicLobbies(
       }
     }
   );
+}
+
+/**
+ * Forces a fresh read directly from the Firestore server (bypassing stale mobile caches).
+ */
+export async function fetchPublicLobbiesOnce(): Promise<LobbyDoc[]> {
+  const path = 'lobbies';
+  const q = query(collection(db, path), where('isPublic', '==', true), limit(100));
+  try {
+    const snap = await getDocsFromServer(q);
+    return processLobbyDocs(snap.docs);
+  } catch (error) {
+    // Fallback to normal getDocs if briefly offline
+    try {
+      const snap = await getDocs(q);
+      return processLobbyDocs(snap.docs);
+    } catch {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  }
+}
+
+/**
+ * Forces a fresh read of a lobby's players directly from Firestore server.
+ */
+export async function fetchLobbyPlayersOnce(roomCode: string): Promise<LobbyPlayerDoc[]> {
+  const code = roomCode.toUpperCase();
+  const q = query(
+    collection(db, 'lobbies', code, 'players'),
+    where('lobbyId', '==', code),
+    limit(8)
+  );
+  const snap = await getDocsFromServer(q);
+  return snap.docs
+    .map((d) => mapPlayerDoc(d.id, d.data() as Record<string, unknown>))
+    .sort((a, b) => {
+      if (a.role !== b.role) return a.role === 'host' ? -1 : 1;
+      return a.uid.localeCompare(b.uid);
+    });
+}
+
+/**
+ * Lightweight heartbeat ping sent by the host so live lobbies stay pinned at the top
+ * for every device worldwide.
+ */
+export async function touchLobbyHeartbeat(roomCode: string): Promise<void> {
+  if (!roomCode) return;
+  const code = roomCode.toUpperCase();
+  try {
+    await updateDoc(doc(db, 'lobbies', code), {
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-fatal keepalive failure
+  }
 }
 
 export function subscribeLobby(
@@ -522,6 +593,18 @@ export class P2PMeshManager {
       out[uid] = { uid, state: entry.state, pingMs: entry.pingMs };
     }
     return out;
+  }
+
+  public reconnectAllPeers() {
+    if (this.destroyed) return;
+    for (const entry of this.peers.values()) {
+      if (entry.pc.connectionState !== 'connected') {
+        entry.reconnectAttempts = 0;
+        entry.state = 'reconnecting';
+        this.scheduleIceRestart(entry);
+      }
+    }
+    this.emitPeerInfo();
   }
 
   public broadcastGame(msg: P2PMessage) {
