@@ -65,7 +65,7 @@ function mapLobbyDoc(id: string, data: Record<string, unknown>): LobbyDoc {
     hostId: typeof data.hostId === 'string' ? data.hostId : '',
     hostName: typeof data.hostName === 'string' ? data.hostName : 'Host',
     matchMode: data.matchMode === 'versus' ? 'versus' : 'team',
-    roundId: typeof data.roundId === 'number' ? Math.max(1, Math.min(22, Math.round(data.roundId))) : 1,
+    roundId: typeof data.roundId === 'number' ? Math.max(1, Math.min(34, Math.round(data.roundId))) : 1,
     status:
       data.status === 'playing' || data.status === 'finished' ? data.status : 'waiting',
     maxPlayers: 4,
@@ -265,7 +265,7 @@ export async function createHostedLobby(opts: {
   const myUid = getOrCreatePlayerId();
   const safeHostName = sanitizeName(opts.hostName, 'Captain', 20);
   const safeLobbyName = sanitizeName(opts.lobbyName, `${safeHostName}'s Stream`, 36);
-  const roundId = Math.max(1, Math.min(22, Math.round(opts.roundId)));
+  const roundId = Math.max(1, Math.min(34, Math.round(opts.roundId)));
 
   // Pick a unique 4-letter uppercase room code
   let roomCode = generateRoomCode();
@@ -430,7 +430,7 @@ export async function updateLobbySettings(
   const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
   if (patch.name !== undefined) payload.name = sanitizeName(patch.name, 'Down Stream Lobby', 36);
   if (patch.matchMode !== undefined) payload.matchMode = patch.matchMode;
-  if (patch.roundId !== undefined) payload.roundId = Math.max(1, Math.min(22, Math.round(patch.roundId)));
+  if (patch.roundId !== undefined) payload.roundId = Math.max(1, Math.min(34, Math.round(patch.roundId)));
   if (patch.isPublic !== undefined) payload.isPublic = patch.isPublic;
   if (patch.status !== undefined) payload.status = patch.status;
   try {
@@ -453,7 +453,7 @@ export async function hostStartLobbyMatch(
     updatedAt: serverTimestamp(),
   };
   if (roundId !== undefined) {
-    lobbyUpdate.roundId = Math.max(1, Math.min(22, Math.round(roundId)));
+    lobbyUpdate.roundId = Math.max(1, Math.min(34, Math.round(roundId)));
   }
   batch.update(doc(db, 'lobbies', code), lobbyUpdate);
 
@@ -480,7 +480,7 @@ export async function hostReturnToLobby(roomCode: string, roundId?: number): Pro
     updatedAt: serverTimestamp(),
   };
   if (roundId !== undefined) {
-    payload.roundId = Math.max(1, Math.min(22, Math.round(roundId)));
+    payload.roundId = Math.max(1, Math.min(34, Math.round(roundId)));
   }
   try {
     await updateDoc(doc(db, 'lobbies', code), payload);
@@ -512,6 +512,7 @@ export async function updateMyLobbyPlayer(
 
 export type P2PMessage =
   | { type: 'cmd'; cmd: PlayerCommand }
+  | { type: 'buy-tool'; tool: ToolId; qty: number; buyerId: string; buyerName: string }
   | { type: 'cursor'; cursor: Omit<RemoteCursor, 'updatedAt'> }
   | { type: 'host-sync'; state: TeamHostSyncState }
   | { type: 'stats'; stat: VersusPlayerStat }
@@ -535,6 +536,7 @@ interface PeerEntry {
 export interface P2PMeshCallbacks {
   onPeersChange?: (peers: Record<string, PeerLinkInfo>) => void;
   onCommand?: (cmd: PlayerCommand) => void;
+  onBuyTool?: (tool: ToolId, qty: number, buyerId: string, buyerName: string) => void;
   onCursor?: (cursor: RemoteCursor) => void;
   onHostSync?: (state: TeamHostSyncState) => void;
   onVersusStat?: (stat: VersusPlayerStat) => void;
@@ -807,6 +809,9 @@ export class P2PMeshManager {
       }
       case 'cmd':
         this.callbacks.onCommand?.(msg.cmd);
+        break;
+      case 'buy-tool':
+        this.callbacks.onBuyTool?.(msg.tool, msg.qty, msg.buyerId, msg.buyerName);
         break;
       case 'cursor':
         this.callbacks.onCursor?.({ ...msg.cursor, updatedAt: performance.now() });

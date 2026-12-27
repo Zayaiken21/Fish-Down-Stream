@@ -7,21 +7,33 @@ const SCALE_NOTES: Record<BiomeId, number[]> = {
   tropical: [293.66, 349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 783.99],
   canyon: [261.63, 311.13, 349.23, 392.0, 466.16, 523.25, 622.25, 698.46],
   arctic: [329.63, 392.0, 440.0, 493.88, 587.33, 659.25, 783.99, 880.0],
-  // Fiery Phrygian pulse for Magma Caldera
-  volcano: [220.0, 233.08, 293.66, 329.63, 349.23, 440.0, 466.16, 587.33],
+  // Warm golden sunset geothermal springs
+  volcano: [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25],
   // Mystical emerald Dorian for Biolume Jungle
   jungle: [246.94, 293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25],
-  // Shimmering royal Lydian for Abyssal Coral Kingdom
+  // Shimmering royal Lydian for Coral Kingdom
   coral: [261.63, 329.63, 369.99, 392.0, 493.88, 523.25, 659.25, 739.99],
+  // Delicate Hirajoshi-inspired major pentatonic for Sakura Falls
+  sakura: [293.66, 329.63, 440.0, 493.88, 587.33, 659.25, 880.0, 987.77],
+  // Ethereal sparkling mixolydian for Starlight Fjord
+  aurora: [349.23, 392.0, 440.0, 523.25, 587.33, 659.25, 698.46, 880.0],
+  // Uplifting sunny F major pentatonic for Sky Terraces
+  meadow: [349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 783.99, 880.0],
+  // Breezy golden island major for Pearl Atoll
+  pearl: [329.63, 369.99, 440.0, 493.88, 554.37, 659.25, 739.99, 880.0],
 };
 
 const BASS_LINES: Record<BiomeId, number[]> = {
   tropical: [73.42, 73.42, 87.31, 73.42, 98.0, 98.0, 87.31, 110.0],
   canyon: [65.41, 65.41, 77.78, 65.41, 87.31, 87.31, 77.78, 98.0],
   arctic: [82.41, 82.41, 98.0, 82.41, 110.0, 110.0, 98.0, 123.47],
-  volcano: [55.0, 55.0, 58.27, 55.0, 73.42, 73.42, 58.27, 82.41],
+  volcano: [65.41, 65.41, 73.42, 82.41, 98.0, 82.41, 73.42, 98.0],
   jungle: [61.74, 61.74, 73.42, 61.74, 82.41, 82.41, 92.5, 73.42],
   coral: [65.41, 65.41, 82.41, 98.0, 92.5, 92.5, 82.41, 123.47],
+  sakura: [73.42, 82.41, 98.0, 110.0, 73.42, 82.41, 123.47, 110.0],
+  aurora: [87.31, 87.31, 110.0, 98.0, 116.54, 110.0, 98.0, 87.31],
+  meadow: [87.31, 98.0, 110.0, 87.31, 130.81, 110.0, 98.0, 87.31],
+  pearl: [82.41, 92.5, 110.0, 123.47, 82.41, 110.0, 92.5, 123.47],
 };
 
 class SoundEngine {

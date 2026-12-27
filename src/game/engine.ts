@@ -1,12 +1,19 @@
 import biomeTropical from '../assets/images/biome_tropical_sky_1798319770590.jpg';
 import biomeCanyon from '../assets/images/biome_canyon_sky_1798319771499.jpg';
 import biomeArctic from '../assets/images/biome_arctic_sky_1798319771677.jpg';
-import biomeVolcano from '../assets/images/biome_volcano_sky_1798323753676.jpg';
+import biomeVolcano from '../assets/images/biome_amber_sky_1798344132686.jpg';
 import biomeJungle from '../assets/images/biome_jungle_sky_1798323754893.jpg';
 import biomeCoral from '../assets/images/biome_coral_sky_1798323755024.jpg';
+import biomeSakura from '../assets/images/biome_sakura_sky_1798344131210.jpg';
+import biomeAurora from '../assets/images/biome_aurora_sky_1798344131530.jpg';
+import biomeMeadow from '../assets/images/biome_meadow_sky_1798344131888.jpg';
+import biomePearl from '../assets/images/biome_pearl_sky_1798344132361.jpg';
 import { sound } from './audio';
 import { WORLD_H, WORLD_W } from './levels';
 import {
+  BIOME_LOADOUTS,
+  DIFFICULTY_META,
+  getEscalatingToolCost,
   MAT_DIRT,
   MAT_EMPTY,
   MAT_GATE,
@@ -23,6 +30,7 @@ import {
   type ActiveSwitch,
   type BiomeId,
   type CurrentDef,
+  type DifficultyMode,
   type Fish,
   type FishSpecies,
   type GameMode,
@@ -30,6 +38,8 @@ import {
   type LevelDef,
   type Particle,
   type PlacedFan,
+  type PlacedGeyser,
+  type PlacedMagnet,
   type PlacedNet,
   type PlacedVortex,
   type PlayerCommand,
@@ -107,14 +117,14 @@ const BIOME_PALETTE: Record<
     waterEdge: 'rgba(44, 216, 252, 0.46)',
   },
   volcano: {
-    rockBase: [62, 46, 52],
-    rockShade: [32, 20, 26],
-    dirtBase: [152, 68, 48],
-    dirtTop: [244, 122, 52],
-    oceanTop: 'rgba(24, 152, 186, 0.76)',
-    oceanBottom: 'rgba(16, 46, 72, 0.96)',
-    waterCore: 'rgba(72, 228, 255, 0.92)',
-    waterEdge: 'rgba(24, 176, 232, 0.48)',
+    rockBase: [164, 114, 78],
+    rockShade: [110, 68, 44],
+    dirtBase: [228, 168, 92],
+    dirtTop: [254, 218, 134],
+    oceanTop: 'rgba(34, 198, 214, 0.78)',
+    oceanBottom: 'rgba(14, 98, 118, 0.94)',
+    waterCore: 'rgba(86, 238, 255, 0.92)',
+    waterEdge: 'rgba(34, 196, 232, 0.48)',
   },
   jungle: {
     rockBase: [46, 86, 76],
@@ -135,6 +145,46 @@ const BIOME_PALETTE: Record<
     oceanBottom: 'rgba(10, 62, 126, 0.96)',
     waterCore: 'rgba(116, 244, 255, 0.94)',
     waterEdge: 'rgba(56, 189, 248, 0.5)',
+  },
+  sakura: {
+    rockBase: [128, 108, 132],
+    rockShade: [82, 66, 92],
+    dirtBase: [228, 162, 178],
+    dirtTop: [255, 214, 226],
+    oceanTop: 'rgba(72, 206, 232, 0.76)',
+    oceanBottom: 'rgba(32, 92, 138, 0.94)',
+    waterCore: 'rgba(156, 242, 255, 0.92)',
+    waterEdge: 'rgba(249, 168, 212, 0.46)',
+  },
+  aurora: {
+    rockBase: [78, 98, 148],
+    rockShade: [42, 56, 98],
+    dirtBase: [158, 218, 250],
+    dirtTop: [232, 250, 255],
+    oceanTop: 'rgba(52, 211, 228, 0.76)',
+    oceanBottom: 'rgba(24, 62, 128, 0.95)',
+    waterCore: 'rgba(128, 248, 255, 0.94)',
+    waterEdge: 'rgba(167, 139, 250, 0.48)',
+  },
+  meadow: {
+    rockBase: [118, 126, 108],
+    rockShade: [72, 82, 66],
+    dirtBase: [188, 144, 88],
+    dirtTop: [92, 224, 118],
+    oceanTop: 'rgba(42, 212, 236, 0.76)',
+    oceanBottom: 'rgba(12, 108, 142, 0.94)',
+    waterCore: 'rgba(104, 242, 255, 0.92)',
+    waterEdge: 'rgba(52, 211, 153, 0.46)',
+  },
+  pearl: {
+    rockBase: [176, 166, 154],
+    rockShade: [118, 110, 108],
+    dirtBase: [242, 214, 178],
+    dirtTop: [255, 244, 218],
+    oceanTop: 'rgba(45, 218, 226, 0.78)',
+    oceanBottom: 'rgba(10, 104, 132, 0.94)',
+    waterCore: 'rgba(144, 250, 255, 0.94)',
+    waterEdge: 'rgba(253, 224, 71, 0.42)',
   },
 };
 
@@ -162,6 +212,8 @@ export class DownstreamEngine {
 
   private level!: LevelDef;
   private mode: GameMode = 'adventure';
+  private difficulty: DifficultyMode = 'normal';
+  private effectiveQuota = 25;
   private survivalWave = 1;
 
   private drops: WaterDrop[] = [];
@@ -179,6 +231,8 @@ export class DownstreamEngine {
   private fans: PlacedFan[] = [];
   private vortices: PlacedVortex[] = [];
   private nets: PlacedNet[] = [];
+  private magnets: PlacedMagnet[] = [];
+  private placedGeysers: PlacedGeyser[] = [];
   private projectiles: Projectile[] = [];
   private particles: Particle[] = [];
 
@@ -190,7 +244,25 @@ export class DownstreamEngine {
     freeze: 0,
     vortex: 0,
     net: 0,
+    bubble: 0,
+    magnet: 0,
+    geyser: 0,
+    prism: 0,
   };
+  private toolBuyCounts: Record<ToolId, number> = {
+    bomb: 0,
+    plant: 0,
+    harpoon: 0,
+    fan: 0,
+    freeze: 0,
+    vortex: 0,
+    net: 0,
+    bubble: 0,
+    magnet: 0,
+    geyser: 0,
+    prism: 0,
+  };
+  private visibleTools: ToolId[] = ['bomb', 'plant', 'harpoon'];
   private selectedTool: ToolId = 'bomb';
   private aim: PointerAimState = {
     active: false,
@@ -230,7 +302,9 @@ export class DownstreamEngine {
   private onOutcome: (snapshot: HudSnapshot) => void;
   private onSpendCoin: (amount: number) => boolean;
   private onLocalCommand?: (cmd: PlayerCommand) => void;
+  private onLocalBuyTool?: (tool: ToolId, qty: number) => void;
   private onLocalCursor?: (x: number, y: number, tool: ToolId, active: boolean) => void;
+  private recentLocalBuys = new Map<ToolId, { qty: number; expiresAt: number }>();
   private localPlayerId = 'local-player';
   private localPlayerColor = '#f97316';
   private remoteCursors: RemoteCursor[] = [];
@@ -245,6 +319,10 @@ export class DownstreamEngine {
     volcano: biomeVolcano,
     jungle: biomeJungle,
     coral: biomeCoral,
+    sakura: biomeSakura,
+    aurora: biomeAurora,
+    meadow: biomeMeadow,
+    pearl: biomePearl,
   };
 
   private terrainDirty = true;
@@ -256,6 +334,7 @@ export class DownstreamEngine {
       onOutcome: (snapshot: HudSnapshot) => void;
       onSpendCoin: (amount: number) => boolean;
       onLocalCommand?: (cmd: PlayerCommand) => void;
+      onLocalBuyTool?: (tool: ToolId, qty: number) => void;
       onLocalCursor?: (x: number, y: number, tool: ToolId, active: boolean) => void;
       localPlayerId?: string;
       localPlayerColor?: string;
@@ -283,6 +362,7 @@ export class DownstreamEngine {
     this.onOutcome = callbacks.onOutcome;
     this.onSpendCoin = callbacks.onSpendCoin;
     this.onLocalCommand = callbacks.onLocalCommand;
+    this.onLocalBuyTool = callbacks.onLocalBuyTool;
     this.onLocalCursor = callbacks.onLocalCursor;
     if (callbacks.localPlayerId) this.localPlayerId = callbacks.localPlayerId;
     if (callbacks.localPlayerColor) this.localPlayerColor = callbacks.localPlayerColor;
@@ -320,8 +400,18 @@ export class DownstreamEngine {
 
   public applyTeamHostSync(sync: TeamHostSyncState) {
     if (!this.level) return;
-    // Keep non-host teammate HUD, tool supply & final outcome locked to Host
-    this.tools = { ...sync.tools };
+    // Keep non-host teammate HUD, tool supply & final outcome locked to Host —
+    // while preserving any tools this guest just purchased so host-sync never wipes them!
+    const now = performance.now();
+    const mergedTools = { ...sync.tools };
+    for (const [toolKey, entry] of this.recentLocalBuys.entries()) {
+      if (now >= entry.expiresAt) {
+        this.recentLocalBuys.delete(toolKey);
+      } else {
+        mergedTools[toolKey] = Math.max(mergedTools[toolKey] ?? 0, (sync.tools[toolKey] ?? 0) + entry.qty);
+      }
+    }
+    this.tools = mergedTools;
     if (sync.savedFish > this.savedFish) {
       this.savedFish = sync.savedFish;
     }
@@ -387,9 +477,28 @@ export class DownstreamEngine {
     }
   }
 
-  loadLevel(level: LevelDef, mode: GameMode, coinsBank: number, survivalWave = 1) {
+  loadLevel(
+    level: LevelDef,
+    mode: GameMode,
+    coinsBank: number,
+    survivalWave = 1,
+    opts?: {
+      difficulty?: DifficultyMode;
+      loadoutTools?: ToolId[];
+      reserveTools?: Partial<Record<ToolId, number>>;
+    }
+  ) {
     this.level = level;
     this.mode = mode;
+    this.difficulty = opts?.difficulty ?? 'normal';
+    const diffMeta = DIFFICULTY_META[this.difficulty];
+    this.effectiveQuota = Math.min(
+      level.totalFish - 2,
+      Math.max(
+        level.quota,
+        Math.round(level.quota + level.totalFish * diffMeta.quotaAddRatio)
+      )
+    );
     this.survivalWave = survivalWave;
     this.totalCoinsBank = coinsBank;
 
@@ -398,6 +507,8 @@ export class DownstreamEngine {
     this.fans = [];
     this.vortices = [];
     this.nets = [];
+    this.magnets = [];
+    this.placedGeysers = [];
     this.projectiles = [];
     this.particles = [];
 
@@ -421,15 +532,32 @@ export class DownstreamEngine {
     this.combo = 0;
     this.comboTimer = 0;
 
-    // Reset tools
+    // Resolve curated visible loadout (limited uncluttered slots on each map; Free Play shows all 11!)
+    if (mode === 'freeplay') {
+      this.visibleTools = [...TOOL_ORDER];
+    } else if (opts?.loadoutTools && opts.loadoutTools.length > 0) {
+      this.visibleTools = opts.loadoutTools.slice(0, 6);
+    } else {
+      this.visibleTools = BIOME_LOADOUTS[level.biome].slice(0, 3);
+    }
+
+    // Reset tools & per-map escalating purchase counts
     for (const id of TOOL_ORDER) {
+      this.toolBuyCounts[id] = 0;
       if (mode === 'freeplay') {
         this.tools[id] = 99;
       } else {
-        this.tools[id] = level.tools[id] ?? 0;
+        const baseQty = level.tools[id] ?? 0;
+        const reserveQty = opts?.reserveTools?.[id] ?? 0;
+        const inLoadout = this.visibleTools.includes(id);
+        // Ensure equipped loadout tools always get at least 2 charges on the map
+        this.tools[id] = inLoadout ? Math.max(2, baseQty) + reserveQty : baseQty;
       }
     }
-    const firstAvailable = TOOL_ORDER.find((t) => this.tools[t] > 0) ?? 'bomb';
+    const firstAvailable =
+      this.visibleTools.find((t) => this.tools[t] > 0) ??
+      this.visibleTools[0] ??
+      'bomb';
     this.selectedTool = firstAvailable;
 
     // Build terrain bitmap
@@ -444,18 +572,24 @@ export class DownstreamEngine {
       return { ...sw, progress: 0, activated: false, angle: 0 };
     });
 
-    this.hazards = level.hazards.map((h) => ({
-      ...h,
-      vx: h.speed,
-      vy: 0,
-      facing: 1,
-      phase: Math.random() * Math.PI * 2,
-      alive: true,
-      stunTimer: 0,
-      awake: !h.dormant,
-      swoopTarget: null,
-      jawOpen: 0,
-    }));
+    this.hazards = level.hazards.map((h) => {
+      const scaledSpeed = h.speed * diffMeta.enemySpeedMult;
+      return {
+        ...h,
+        speed: scaledSpeed,
+        vx: scaledSpeed,
+        vy: 0,
+        facing: 1,
+        phase: Math.random() * Math.PI * 2,
+        alive: true,
+        stunTimer: 0,
+        awake: !h.dormant,
+        swoopTarget: null,
+        jawOpen: 0,
+        groundAngle: 0,
+        bubbleFloatTimer: 0,
+      };
+    });
 
     this.boulders = level.boulders.map((b) => ({
       ...b,
@@ -487,6 +621,7 @@ export class DownstreamEngine {
       phase: idx * 1.1,
     }));
     this.tpCooldown.clear();
+    this.recentLocalBuys.clear();
 
     this.spawners = level.spawners.map((sp) => ({
       x: sp.x,
@@ -548,15 +683,65 @@ export class DownstreamEngine {
   }
 
   buyTool(tool: ToolId): boolean {
-    const cost = TOOL_META[tool].coinCost;
-    if (this.onSpendCoin(cost)) {
-      this.tools[tool] = (this.tools[tool] || 0) + 1;
-      this.selectedTool = tool;
-      sound.coin();
-      this.emitHud();
-      return true;
+    if (this.outcome !== 'playing') return false;
+    const buys = this.toolBuyCounts[tool] ?? 0;
+    const cost = getEscalatingToolCost(TOOL_META[tool].coinCost, buys);
+    const available = this.totalCoinsBank + this.coinsEarned;
+    if (available < cost) {
+      sound.fishLost();
+      this.addFloatingText(WORLD_W / 2, 130, `NEED ${cost}c`, '#fbbf24');
+      return false;
     }
-    return false;
+
+    // Deduct instantaneously from coins earned this round first, then saved coin bank!
+    const fromRound = Math.min(this.coinsEarned, cost);
+    const fromBank = cost - fromRound;
+    if (fromBank > 0) {
+      const ok = this.onSpendCoin(fromBank);
+      if (!ok) {
+        sound.fishLost();
+        this.addFloatingText(WORLD_W / 2, 130, `NEED ${cost}c`, '#fbbf24');
+        return false;
+      }
+      this.totalCoinsBank = Math.max(0, this.totalCoinsBank - fromBank);
+    }
+    this.coinsEarned = Math.max(0, this.coinsEarned - fromRound);
+
+    this.toolBuyCounts[tool] = buys + 1;
+    this.tools[tool] = (this.tools[tool] || 0) + 1;
+    this.selectedTool = tool;
+
+    // Protect freshly purchased tool from being wiped by an in-flight Team Co-op host-sync packet
+    const prev = this.recentLocalBuys.get(tool);
+    this.recentLocalBuys.set(tool, {
+      qty: (prev && prev.expiresAt > performance.now() ? prev.qty : 0) + 1,
+      expiresAt: performance.now() + 2200,
+    });
+
+    sound.coin();
+    const nextCost = getEscalatingToolCost(TOOL_META[tool].coinCost, buys + 1);
+    this.addFloatingText(
+      WORLD_W / 2,
+      118,
+      `+1 ${TOOL_META[tool].name.toUpperCase()} (NEXT ${nextCost}c)`,
+      '#5eead4'
+    );
+    this.onLocalBuyTool?.(tool, 1);
+    this.emitHud();
+    return true;
+  }
+
+  public applyRemoteBuyTool(tool: ToolId, qty: number, buyerName: string) {
+    if (this.outcome !== 'playing' || qty <= 0) return;
+    this.tools[tool] = (this.tools[tool] || 0) + qty;
+    this.addFloatingText(
+      WORLD_W / 2,
+      142,
+      `${buyerName} +${qty} ${TOOL_META[tool].name}`,
+      '#67e8f9'
+    );
+    sound.coin();
+    this.emitHud();
   }
 
   // Unified pointer input from Canvas (in world coords 0..1000, 0..620)
@@ -647,16 +832,24 @@ export class DownstreamEngine {
    * Authoritative command entry point — routes both local and remote P2P
    * player commands through the exact same physics pipeline.
    */
-  public executeCommand(cmd: PlayerCommand, _fromRemote = false): boolean {
+  public executeCommand(cmd: PlayerCommand, fromRemote = false): boolean {
     const { tool, x1, y1 } = cmd;
     const x2 = cmd.x2 ?? x1 + 60;
     const y2 = cmd.y2 ?? y1;
 
     if (this.outcome !== 'playing') return false;
-    if (this.mode !== 'freeplay' && (this.tools[tool] ?? 0) <= 0) return false;
+    // Never drop a remote teammate's command due to brief tool-count sync lag
+    if (!fromRemote && this.mode !== 'freeplay' && (this.tools[tool] ?? 0) <= 0) return false;
 
     if (this.mode !== 'freeplay') {
-      this.tools[tool] = Math.max(0, this.tools[tool] - 1);
+      this.tools[tool] = Math.max(0, (this.tools[tool] ?? 0) - 1);
+      if (!fromRemote) {
+        const prev = this.recentLocalBuys.get(tool);
+        if (prev) {
+          if (prev.qty <= 1) this.recentLocalBuys.delete(tool);
+          else this.recentLocalBuys.set(tool, { qty: prev.qty - 1, expiresAt: prev.expiresAt });
+        }
+      }
     }
     this.showHint = false;
 
@@ -812,11 +1005,140 @@ export class DownstreamEngine {
         sound.net();
         break;
       }
+      case 'bubble': {
+        // Pearl Shield: wrap nearby fish in bouncy safe soap bubbles!
+        let wrapped = 0;
+        for (const f of this.fish) {
+          if (!f.alive || f.saved) continue;
+          if (Math.hypot(f.x - x1, f.y - y1) <= TOOL_META.bubble.radius + 16) {
+            f.shieldTimer = 9.0;
+            f.dryTime = 0;
+            wrapped++;
+          }
+        }
+        this.particles.push({
+          x: x1,
+          y: y1,
+          vx: 0,
+          vy: 0,
+          life: 0.42,
+          maxLife: 0.42,
+          size: TOOL_META.bubble.radius,
+          color: '#f9a8d4',
+          kind: 'ring',
+        });
+        this.spawnBurst(x1, y1, '#e0f2fe', 14, 'bubble');
+        this.addFloatingText(
+          x1,
+          y1 - 18,
+          wrapped > 0 ? `SHIELDED ×${wrapped}!` : 'PEARL BUBBLE!',
+          '#f9a8d4'
+        );
+        sound.bubblePop();
+        break;
+      }
+      case 'magnet': {
+        this.magnets.push({
+          id: this.nextId++,
+          x: x1,
+          y: y1,
+          radius: TOOL_META.magnet.radius,
+          phase: 0,
+          life: 14,
+        });
+        if (this.magnets.length > 3) this.magnets.shift();
+        this.particles.push({
+          x: x1,
+          y: y1,
+          vx: 0,
+          vy: 0,
+          life: 0.35,
+          maxLife: 0.35,
+          size: 36,
+          color: '#34d399',
+          kind: 'ring',
+        });
+        this.addFloatingText(x1, y1 - 22, 'MAGNET ON!', '#34d399');
+        sound.switchOn();
+        break;
+      }
+      case 'geyser': {
+        this.placedGeysers.push({
+          id: this.nextId++,
+          x: x1,
+          y: y1,
+          width: 68,
+          height: 225,
+          strength: 660,
+          phase: 0,
+          life: 14,
+        });
+        if (this.placedGeysers.length > 3) this.placedGeysers.shift();
+        this.spawnBurst(x1, y1, '#a5f3fc', 12, 'bubble');
+        this.addFloatingText(x1, y1 - 20, 'BUBBLE JET!', '#22d3ee');
+        sound.splash();
+        break;
+      }
+      case 'prism': {
+        // Sun Prism: radiant rainbow wave cools warm springs, clears clouds & floats hazards in bubbles!
+        const r = TOOL_META.prism.radius;
+        for (const lp of this.lavaPools) {
+          if (lp.frozen) continue;
+          const cx = Math.max(lp.x, Math.min(x1, lp.x + lp.w));
+          const cy = Math.max(lp.y, Math.min(y1, lp.y + lp.h));
+          if (Math.hypot(x1 - cx, y1 - cy) <= r + 35) {
+            lp.frozen = true;
+            this.fillRectGrid(lp.x, lp.y - 3, lp.w, Math.min(12, lp.h + 2), MAT_ICE);
+            this.terrainDirty = true;
+          }
+        }
+        for (const c of this.clouds) {
+          if (c.hp > 0 && Math.hypot(c.x - x1, c.y - y1) <= r + c.radius) {
+            c.hp = 0;
+          }
+        }
+        for (const h of this.hazards) {
+          if (!h.alive) continue;
+          if (Math.hypot(h.x - x1, h.y - y1) <= r + 24) {
+            if (h.type === 'shark') {
+              h.stunTimer = 7.5;
+            } else {
+              h.bubbleFloatTimer = 4.5;
+            }
+          }
+        }
+        this.particles.push({
+          x: x1,
+          y: y1,
+          vx: 0,
+          vy: 0,
+          life: 0.52,
+          maxLife: 0.52,
+          size: r,
+          color: '#fde047',
+          kind: 'ring',
+        });
+        this.particles.push({
+          x: x1,
+          y: y1,
+          vx: 0,
+          vy: 0,
+          life: 0.4,
+          maxLife: 0.4,
+          size: r * 0.72,
+          color: '#67e8f9',
+          kind: 'ring',
+        });
+        this.spawnBurst(x1, y1, '#fef08a', 18, 'spark');
+        this.addFloatingText(x1, y1 - 24, 'SUN PRISM!', '#fde047');
+        sound.freeze();
+        break;
+      }
     }
 
-    // Auto-switch if current tool ran out
+    // Auto-switch within visible loadout if current tool ran out
     if (this.mode !== 'freeplay' && this.tools[tool] === 0) {
-      const nextTool = TOOL_ORDER.find((t) => this.tools[t] > 0);
+      const nextTool = this.visibleTools.find((t) => this.tools[t] > 0);
       if (nextTool) this.selectedTool = nextTool;
     }
 
@@ -953,49 +1275,50 @@ export class DownstreamEngine {
   }
 
   private triggerHarpoonStrike(x: number, y: number) {
-    const hitRadius = TOOL_META.harpoon.radius + 14;
+    const hitRadius = TOOL_META.harpoon.radius + 16;
     let hit = false;
 
     for (const h of this.hazards) {
-      if (!h.alive) continue;
-      if (Math.hypot(h.x - x, h.y - y) <= hitRadius + (h.type === 'shark' ? 18 : 8)) {
+      if (!h.alive || (h.bubbleFloatTimer ?? 0) > 0) continue;
+      if (Math.hypot(h.x - x, h.y - y) <= hitRadius + (h.type === 'shark' ? 18 : 10)) {
         hit = true;
         if (h.type === 'shark') {
           h.stunTimer = 8.0;
           this.score += 100;
-          this.addFloatingText(h.x, h.y - 26, 'STUNNED', '#fde047');
+          this.addFloatingText(h.x, h.y - 26, 'SLEEPY!', '#fde047');
         } else {
-          h.alive = false;
+          // Strictly PG: float the critter happily away inside an iridescent soap bubble!
+          h.bubbleFloatTimer = 4.2;
           this.score += 200;
           this.coinsEarned += 15;
-          this.addFloatingText(h.x, h.y - 16, '+15', '#fde047');
+          this.addFloatingText(h.x, h.y - 18, 'BUBBLED +15', '#a5f3fc');
         }
-        this.spawnBurst(h.x, h.y, '#ef4444', 12, 'spark');
+        this.spawnBurst(h.x, h.y, '#a5f3fc', 12, 'bubble');
       }
     }
 
-    // Harpoon can also pop a stormy cloud slightly
+    // Bubble Dart can also pop a stormy cloud slightly
     for (const c of this.clouds) {
       if (c.hp > 0 && Math.hypot(c.x - x, c.y - y) <= c.radius + 16) {
         c.hp -= 0.55;
         hit = true;
-        this.spawnBurst(c.x, c.y, '#cbd5e1', 8, 'bubble');
+        this.spawnBurst(c.x, c.y, '#e0f2fe', 8, 'bubble');
       }
     }
 
     if (hit) {
-      this.shakeTimer = 0.14;
-      this.shakeIntensity = 4;
+      this.shakeTimer = 0.12;
+      this.shakeIntensity = 3.2;
     } else {
       this.particles.push({
         x,
         y,
         vx: 0,
         vy: 0,
-        life: 0.22,
-        maxLife: 0.22,
+        life: 0.24,
+        maxLife: 0.24,
         size: hitRadius,
-        color: '#fca5a5',
+        color: '#a5f3fc',
         kind: 'ring',
       });
     }
@@ -1205,7 +1528,7 @@ export class DownstreamEngine {
             species,
             golden,
             dryTime: 0,
-            maxDryTime: 7.5,
+            maxDryTime: 7.5 / DIFFICULTY_META[this.difficulty].drySpeedMult,
             airTime: 0,
             inWater: true,
             facing: Math.random() > 0.5 ? 1 : -1,
@@ -1213,6 +1536,7 @@ export class DownstreamEngine {
             alive: true,
             saved: false,
             size: golden ? 10.5 : 8.8 + (Math.random() - 0.5) * 1.4,
+            shieldTimer: 0,
           });
         }
       }
@@ -1272,6 +1596,34 @@ export class DownstreamEngine {
     for (const net of this.nets) {
       if (net.bouncePhase > 0) {
         net.bouncePhase = Math.max(0, net.bouncePhase - dt * 5);
+      }
+    }
+
+    for (let i = this.magnets.length - 1; i >= 0; i--) {
+      const m = this.magnets[i];
+      m.phase += dt * 4.5;
+      m.life -= dt;
+      if (m.life <= 0) this.magnets.splice(i, 1);
+    }
+
+    for (let i = this.placedGeysers.length - 1; i >= 0; i--) {
+      const g = this.placedGeysers[i];
+      g.phase += dt * 6;
+      g.life -= dt;
+      if (g.life <= 0) {
+        this.placedGeysers.splice(i, 1);
+      } else if (Math.random() < 0.32 && this.particles.length < 220) {
+        this.particles.push({
+          x: g.x + (Math.random() - 0.5) * g.width * 0.6,
+          y: g.y,
+          vx: (Math.random() - 0.5) * 28,
+          vy: -190 - Math.random() * 120,
+          life: 0.48,
+          maxLife: 0.48,
+          size: 3 + Math.random() * 3.5,
+          color: 'rgba(165, 243, 252, 0.85)',
+          kind: 'bubble',
+        });
       }
     }
   }
@@ -1460,7 +1812,7 @@ export class DownstreamEngine {
         }
       }
 
-      // Geysers lift water upward
+      // Level & player-placed Bubble Jet geysers lift water upward
       for (const g of this.level.geysers) {
         if (!this.isGeyserActive(g)) continue;
         if (
@@ -1469,6 +1821,15 @@ export class DownstreamEngine {
           d.y >= g.y - g.height
         ) {
           d.vy -= g.strength * dt * 1.9;
+        }
+      }
+      for (const g of this.placedGeysers) {
+        if (
+          Math.abs(d.x - g.x) < g.width * 0.55 &&
+          d.y <= g.y + 18 &&
+          d.y >= g.y - g.height
+        ) {
+          d.vy -= g.strength * dt * 2.05;
         }
       }
 
@@ -1638,6 +1999,12 @@ export class DownstreamEngine {
         }
       }
 
+      if (f.shieldTimer && f.shieldTimer > 0) {
+        f.shieldTimer = Math.max(0, f.shieldTimer - dt);
+        f.dryTime = 0;
+        f.airTime = 0;
+      }
+
       f.inWater = nearWater >= 1;
       if (f.inWater) {
         f.dryTime = Math.max(0, f.dryTime - dt * 2.2);
@@ -1647,6 +2014,10 @@ export class DownstreamEngine {
         f.vx += (avgVx - f.vx) * Math.min(1, dt * 4.5);
         f.vy += (avgVy - f.vy) * Math.min(1, dt * 3.8);
         f.vy += 170 * dt;
+      } else if (f.shieldTimer && f.shieldTimer > 0) {
+        // Cushioned bubble float!
+        f.vy += 195 * dt;
+        f.vy *= 0.98;
       } else {
         f.dryTime += dt;
         f.airTime += dt;
@@ -1664,6 +2035,19 @@ export class DownstreamEngine {
           f.vx += fan.dx * fan.strength * falloff * dt * 1.65;
           f.vy += fan.dy * fan.strength * falloff * dt * 1.65;
           f.airTime = Math.min(f.airTime, 0.35);
+        }
+      }
+
+      // Coral Magnets gently pull stray fish toward one safe stream!
+      for (const m of this.magnets) {
+        const mdx = m.x - f.x;
+        const mdy = m.y - f.y;
+        const dist = Math.hypot(mdx, mdy);
+        if (dist < m.radius && dist > 12) {
+          const pull = (1 - dist / m.radius) * 430;
+          f.vx += (mdx / dist) * pull * dt;
+          f.vy += (mdy / dist) * pull * dt * 0.72;
+          f.dryTime = Math.max(0, f.dryTime - dt * 1.4);
         }
       }
 
@@ -1686,7 +2070,7 @@ export class DownstreamEngine {
         }
       }
 
-      // Geysers boost fish upward!
+      // Geysers & placed Bubble Jets boost fish upward!
       for (const g of this.level.geysers) {
         if (!this.isGeyserActive(g)) continue;
         if (
@@ -1695,6 +2079,17 @@ export class DownstreamEngine {
           f.y >= g.y - g.height
         ) {
           f.vy -= g.strength * dt * 2.15;
+          f.airTime = 0;
+          f.dryTime = 0;
+        }
+      }
+      for (const g of this.placedGeysers) {
+        if (
+          Math.abs(f.x - g.x) < g.width * 0.55 &&
+          f.y <= g.y + 18 &&
+          f.y >= g.y - g.height
+        ) {
+          f.vy -= g.strength * dt * 2.35;
           f.airTime = 0;
           f.dryTime = 0;
         }
@@ -1741,10 +2136,10 @@ export class DownstreamEngine {
         }
       }
 
-      // Active molten lava pools scorch fish unless cooled with Freeze!
-      let hitLava = false;
+      // Active warm amber hot springs bubble fish safely away unless cooled (or Pearl Shielded!)
+      let hitWarmPool = false;
       for (const lp of this.lavaPools) {
-        lp.phase += dt * 3.0;
+        lp.phase += dt * 2.6;
         if (lp.frozen) continue;
         if (
           f.x >= lp.x - 4 &&
@@ -1752,13 +2147,19 @@ export class DownstreamEngine {
           f.y >= lp.y - 4 &&
           f.y <= lp.y + lp.h + 4
         ) {
-          this.spawnBurst(f.x, f.y, '#fb923c', 12, 'spark');
-          this.killFish(f, 'SCORCHED!', '#fb923c');
-          hitLava = true;
-          break;
+          if (f.shieldTimer && f.shieldTimer > 0) {
+            f.vy = -210;
+            f.y = lp.y - 10;
+            this.spawnBurst(f.x, lp.y, '#e0f2fe', 6, 'bubble');
+          } else {
+            this.spawnBurst(f.x, f.y, '#fde68a', 10, 'bubble');
+            this.killFish(f, 'TOO WARM!', '#fde047');
+            hitWarmPool = true;
+            break;
+          }
         }
       }
-      if (hitLava) continue;
+      if (hitWarmPool) continue;
 
       // Buoyant Safety Nets cushion & bounce fish!
       for (const net of this.nets) {
@@ -1810,15 +2211,16 @@ export class DownstreamEngine {
         f.vx = -Math.abs(f.vx) * 0.5;
       } else if (this.isSolidAt(nextX, nextY)) {
         // Hard dry impact check (generous so fun jumps don't unfairly kill fish)
-        if (!f.inWater && f.airTime > 1.45 && f.vy > 370) {
-          this.killFish(f, 'BONK', '#fca5a5');
+        if (!f.inWater && (!f.shieldTimer || f.shieldTimer <= 0) && f.airTime > 1.45 && f.vy > 370) {
+          this.killFish(f, 'OOPS!', '#a5f3fc');
           continue;
         }
         const normal = this.getTerrainNormal(f.x, f.y);
         const dot = f.vx * normal.nx + f.vy * normal.ny;
         if (dot < 0) {
-          f.vx -= 1.25 * dot * normal.nx;
-          f.vy -= 1.25 * dot * normal.ny;
+          const bounce = f.shieldTimer && f.shieldTimer > 0 ? 1.72 : 1.25;
+          f.vx -= bounce * dot * normal.nx;
+          f.vy -= bounce * dot * normal.ny;
         }
         f.x += normal.nx * 2.5;
         f.y += normal.ny * 2.5;
@@ -1867,8 +2269,13 @@ export class DownstreamEngine {
           const pts = f.golden ? 250 : 100 + Math.min(this.combo, 10) * 10;
           this.score += pts;
           if (f.golden) {
-            this.coinsEarned += 20;
-            this.addFloatingText(f.x, wl - 26, 'GOLDEN +20', '#fde047');
+            this.coinsEarned += Math.round(20 * DIFFICULTY_META[this.difficulty].coinMult);
+            this.addFloatingText(
+              f.x,
+              wl - 26,
+              `GOLDEN +${Math.round(20 * DIFFICULTY_META[this.difficulty].coinMult)}`,
+              '#fde047'
+            );
           } else if (this.combo % 5 === 0) {
             this.addFloatingText(f.x, wl - 24, `${this.combo}× COMBO`, '#5eead4');
           }
@@ -1879,7 +2286,7 @@ export class DownstreamEngine {
           const sharkClose = this.hazards.some(
             (h) => h.alive && h.type === 'shark' && h.stunTimer <= 0 && Math.abs(h.x - f.x) < 95
           );
-          this.killFish(f, sharkClose ? 'CHOMP!' : 'SPLASH OUT', '#f87171');
+          this.killFish(f, sharkClose ? 'SPLASH!' : 'MISSED!', '#a5f3fc');
           sound.splash();
         }
       }
@@ -1892,17 +2299,30 @@ export class DownstreamEngine {
     this.lostFish++;
     this.combo = 0;
     sound.fishLost();
-    this.spawnBurst(f.x, f.y, color, 5, 'bubble');
+    this.spawnBurst(f.x, f.y, '#a5f3fc', 6, 'bubble');
     if (this.lostFish <= 6 || this.lostFish % 4 === 0) {
       this.addFloatingText(f.x, f.y - 12, label, color);
     }
   }
 
   private updateHazards(dt: number) {
+    const wl = this.level.waterLineY;
     for (const h of this.hazards) {
       if (!h.alive) continue;
       h.phase += dt * 4.2;
       if (h.jawOpen > 0) h.jawOpen = Math.max(0, h.jawOpen - dt * 3.5);
+
+      // PG Bubble Trap: float critters harmlessly upward inside an iridescent bubble!
+      if ((h.bubbleFloatTimer ?? 0) > 0) {
+        h.bubbleFloatTimer = (h.bubbleFloatTimer ?? 0) - dt;
+        h.y -= 78 * dt;
+        h.x += Math.sin(h.phase * 1.6) * 24 * dt;
+        if (h.bubbleFloatTimer <= 0 || h.y < -30) {
+          this.spawnBurst(h.x, h.y, '#a5f3fc', 10, 'bubble');
+          h.alive = false;
+        }
+        continue;
+      }
 
       if (h.stunTimer > 0) {
         h.stunTimer -= dt;
@@ -1910,20 +2330,21 @@ export class DownstreamEngine {
       }
 
       if (h.type === 'piranha' && !h.awake) {
-        // Wake up when water or fish touches near the piranha
+        // Wake up when water or fish touches near the coral nipper
         const wet = this.drops.some((d) => Math.hypot(d.x - h.x, d.y - h.y) < 42);
         const nearFish = this.fish.some(
           (f) => f.alive && !f.saved && Math.hypot(f.x - h.x, f.y - h.y) < 46
         );
         if (wet || nearFish) {
           h.awake = true;
-          this.addFloatingText(h.x, h.y - 20, 'AWAKE!', '#fca5a5');
+          this.addFloatingText(h.x, h.y - 20, 'AWAKE!', '#fde68a');
         } else {
           continue;
         }
       }
 
       // Patrol horizontally
+      const prevX = h.x;
       h.x += h.vx * dt;
       if (h.x <= h.minX) {
         h.x = h.minX;
@@ -1935,18 +2356,83 @@ export class DownstreamEngine {
         h.facing = -1;
       }
 
-      // Gentle bob for flying & swimming predators
-      if (h.type === 'seagull' || h.type === 'bug') {
+      // Realistic terrain-following & water-hugging motion!
+      if (h.type === 'crab') {
+        // Check wall ahead -> turn around cleanly
+        const wallAhead = this.isSolidAt(h.x + h.facing * 14, h.y - 6);
+        if (wallAhead) {
+          h.x = prevX;
+          h.vx = -h.vx;
+          h.facing = h.vx >= 0 ? 1 : -1;
+        } else {
+          // Probe downward to hug terrain slope & stop at cliff edges
+          let groundY = -1;
+          for (let dy = -16; dy <= 28; dy += 2) {
+            if (this.isSolidAt(h.x, h.y + dy)) {
+              groundY = h.y + dy;
+              break;
+            }
+          }
+          if (groundY !== -1) {
+            h.y += (groundY - 8 - h.y) * Math.min(1, dt * 14);
+            const norm = this.getTerrainNormal(h.x, groundY);
+            const targetAng = Math.atan2(norm.nx, -norm.ny) * 0.65;
+            h.groundAngle = (h.groundAngle ?? 0) + (targetAng - (h.groundAngle ?? 0)) * Math.min(1, dt * 10);
+            if (Math.random() < 0.08 && this.particles.length < 220) {
+              this.particles.push({
+                x: h.x - h.facing * 6,
+                y: groundY - 2,
+                vx: -h.facing * 18,
+                vy: -22,
+                life: 0.25,
+                maxLife: 0.25,
+                size: 2.2,
+                color: 'rgba(255, 255, 255, 0.5)',
+                kind: 'bubble',
+              });
+            }
+          } else {
+            // Turn back cleanly at ledge cliff edge
+            h.x = prevX;
+            h.vx = -h.vx;
+            h.facing = h.vx >= 0 ? 1 : -1;
+          }
+        }
+      } else if (h.type === 'shark') {
+        // Ride the live ocean wave crest smoothly!
+        const waveY = wl + Math.sin(h.x * 0.032 + this.elapsed * 3.6) * 4.5;
+        h.y = waveY + 14;
+      } else if (h.type === 'piranha') {
+        // Bounce smoothly off solid terrain walls with tiny splash puffs
+        if (this.isSolidAt(h.x + h.facing * 16, h.y)) {
+          h.x = prevX;
+          h.vx = -h.vx;
+          h.facing = h.vx >= 0 ? 1 : -1;
+          this.spawnBurst(h.x, h.y, '#a5f3fc', 3, 'bubble');
+        }
+        h.y += Math.sin(h.phase * 1.4) * 14 * dt;
+      } else if (h.type === 'seagull' || h.type === 'bug') {
         h.y += Math.sin(h.phase * 1.3) * 18 * dt;
       }
 
-      // Eat fish that get too close!
-      const eatRadius = h.type === 'shark' ? 30 : h.type === 'piranha' ? 21 : 22;
+      // Playful bump/catch fish (Pearl Shielded fish bounce right off!)
+      const eatRadius = h.type === 'shark' ? 30 : h.type === 'crab' ? 22 : h.type === 'piranha' ? 21 : 22;
       for (const f of this.fish) {
         if (!f.alive || f.saved) continue;
         if (Math.hypot(f.x - h.x, f.y - h.y) < eatRadius) {
-          h.jawOpen = 1;
-          this.killFish(f, h.type === 'shark' ? 'CHOMP!' : 'SNATCH!', '#f87171');
+          if (f.shieldTimer && f.shieldTimer > 0) {
+            const dx = f.x - h.x || 1;
+            const dy = f.y - h.y || -1;
+            const d = Math.hypot(dx, dy) || 1;
+            f.vx = (dx / d) * 240;
+            f.vy = -210;
+            f.shieldTimer = Math.max(0, f.shieldTimer - 2.5);
+            this.spawnBurst(f.x, f.y, '#f9a8d4', 6, 'bubble');
+            sound.bubblePop();
+          } else {
+            h.jawOpen = 1;
+            this.killFish(f, h.type === 'crab' ? 'PINCHED!' : h.type === 'shark' ? 'BUBBLED!' : 'BOOPED!', '#a5f3fc');
+          }
           break;
         }
       }
@@ -1957,15 +2443,37 @@ export class DownstreamEngine {
     for (const coin of this.coins) {
       if (coin.collected) continue;
       coin.phase += dt * 3.8;
+      // Coral Magnets gently pull nearby coins straight in!
+      for (const m of this.magnets) {
+        const dx = m.x - coin.x;
+        const dy = m.y - coin.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < m.radius && dist > 6) {
+          coin.x += (dx / dist) * 185 * dt;
+          coin.y += (dy / dist) * 185 * dt;
+          if (dist < 22) {
+            coin.collected = true;
+            const amt = Math.round(10 * DIFFICULTY_META[this.difficulty].coinMult);
+            this.coinsEarned += amt;
+            this.score += 120;
+            sound.coin();
+            this.spawnBurst(coin.x, coin.y, '#fde047', 10, 'spark');
+            this.addFloatingText(coin.x, coin.y - 12, `+${amt}`, '#fde047');
+            break;
+          }
+        }
+      }
+      if (coin.collected) continue;
       for (const f of this.fish) {
         if (!f.alive || f.saved) continue;
         if (Math.hypot(f.x - coin.x, f.y - coin.y) < 28) {
           coin.collected = true;
-          this.coinsEarned += 10;
+          const amt = Math.round(10 * DIFFICULTY_META[this.difficulty].coinMult);
+          this.coinsEarned += amt;
           this.score += 120;
           sound.coin();
           this.spawnBurst(coin.x, coin.y, '#fde047', 10, 'spark');
-          this.addFloatingText(coin.x, coin.y - 12, '+10', '#fde047');
+          this.addFloatingText(coin.x, coin.y - 12, `+${amt}`, '#fde047');
           break;
         }
       }
@@ -1996,12 +2504,12 @@ export class DownstreamEngine {
     const remainingToSpawn = this.spawners.reduce((s, sp) => s + sp.remainingFish, 0);
     const activeFish = this.fish.filter((f) => f.alive && !f.saved).length;
 
-    const quotaMet = this.savedFish >= this.level.quota;
+    const quotaMet = this.savedFish >= this.effectiveQuota;
     const allFinished = remainingToSpawn === 0 && activeFish === 0 && this.elapsed > 1.5;
     const impossible =
       this.mode !== 'freeplay' &&
       !quotaMet &&
-      this.savedFish + remainingToSpawn + activeFish < this.level.quota;
+      this.savedFish + remainingToSpawn + activeFish < this.effectiveQuota;
 
     // Trigger the Win Popup reliably once quota is met (even if a straggler fish is still tumbling)
     if (quotaMet && this.mode !== 'freeplay') {
@@ -2725,12 +3233,18 @@ export class DownstreamEngine {
           : this.level.biome === 'canyon'
             ? 'rgba(255, 148, 66, 0.06)'
             : this.level.biome === 'volcano'
-              ? 'rgba(234, 88, 12, 0.09)'
+              ? 'rgba(251, 191, 36, 0.06)'
               : this.level.biome === 'jungle'
                 ? 'rgba(16, 185, 129, 0.06)'
-                : this.level.biome === 'coral'
-                  ? 'rgba(56, 189, 248, 0.08)'
-                  : 'rgba(56, 189, 248, 0.06)';
+                : this.level.biome === 'sakura'
+                  ? 'rgba(249, 168, 212, 0.06)'
+                  : this.level.biome === 'aurora'
+                    ? 'rgba(167, 139, 250, 0.06)'
+                    : this.level.biome === 'meadow'
+                      ? 'rgba(74, 222, 128, 0.05)'
+                      : this.level.biome === 'pearl'
+                        ? 'rgba(253, 224, 71, 0.05)'
+                        : 'rgba(56, 189, 248, 0.06)';
       ctx.fillRect(0, 0, WORLD_W, WORLD_H);
     } else {
       const grad = ctx.createLinearGradient(0, 0, 0, WORLD_H);
@@ -3000,25 +3514,138 @@ export class DownstreamEngine {
         ctx.fill();
       }
     } else if (biome === 'volcano') {
-      // Glowing ember ash sky & rising volcanic sparks
-      for (let i = 0; i < 42; i++) {
-        const mx = ((i * 71 + Math.sin(t * 1.4 + i) * 20 + t * 18) % WORLD_W + WORLD_W) % WORLD_W;
-        const my = ((i * 53 - t * (32 + (i % 5) * 14)) % WORLD_H + WORLD_H) % WORLD_H;
-        const pulse = (Math.sin(t * 6 + i * 1.7) + 1) * 0.5;
-        ctx.fillStyle =
-          i % 3 === 0
-            ? `rgba(254, 240, 138, ${0.42 + pulse * 0.52})`
-            : `rgba(249, 115, 22, ${0.38 + pulse * 0.5})`;
+      // Bright sunlit Amber Springs: warm golden mist & shimmering floating steam bubbles
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      for (let i = 0; i < 4; i++) {
+        const sway = Math.sin(t * 0.35 + i * 1.4) * 44;
+        const rx = 140 + i * 220 + sway;
+        const grad = ctx.createLinearGradient(rx, 0, rx + 90, WORLD_H * 0.85);
+        grad.addColorStop(0, 'rgba(254, 240, 138, 0.16)');
+        grad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+        ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.arc(mx, my, 1.3 + pulse * 2.1, 0, Math.PI * 2);
+        ctx.moveTo(rx - 28, 0);
+        ctx.lineTo(rx + 44, 0);
+        ctx.lineTo(rx + 170, WORLD_H * 0.85);
+        ctx.lineTo(rx + 44, WORLD_H * 0.85);
+        ctx.closePath();
         ctx.fill();
       }
-      // Rising heat shimmer glow from horizon
-      const heat = ctx.createLinearGradient(0, wl - 110, 0, wl);
-      heat.addColorStop(0, 'rgba(234, 88, 12, 0)');
-      heat.addColorStop(1, 'rgba(249, 115, 22, 0.2)');
-      ctx.fillStyle = heat;
-      ctx.fillRect(0, wl - 110, WORLD_W, 110);
+      ctx.restore();
+      for (let i = 0; i < 36; i++) {
+        const mx = ((i * 71 + Math.sin(t * 1.2 + i) * 20) % WORLD_W + WORLD_W) % WORLD_W;
+        const my = ((i * 53 - t * (22 + (i % 4) * 10)) % WORLD_H + WORLD_H) % WORLD_H;
+        const r = 2 + (i % 3) * 1.5;
+        ctx.strokeStyle = `rgba(254, 243, 199, ${0.32 + (i % 3) * 0.14})`;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(mx, my, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else if (biome === 'sakura') {
+      // Drifting soft pink cherry blossom petals & sunlit beams
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      for (let i = 0; i < 3; i++) {
+        const rx = 180 + i * 290 + Math.sin(t * 0.28 + i) * 40;
+        const grad = ctx.createLinearGradient(rx, 0, rx + 80, WORLD_H);
+        grad.addColorStop(0, 'rgba(255, 228, 230, 0.18)');
+        grad.addColorStop(1, 'rgba(249, 168, 212, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(rx - 30, 0);
+        ctx.lineTo(rx + 50, 0);
+        ctx.lineTo(rx + 180, WORLD_H);
+        ctx.lineTo(rx + 45, WORLD_H);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+      for (let i = 0; i < 34; i++) {
+        const px = ((i * 79 + t * (22 + (i % 4) * 6) + Math.sin(t * 1.8 + i) * 18) % (WORLD_W + 40)) - 20;
+        const py = ((i * 47 + t * (24 + (i % 3) * 9)) % (WORLD_H + 30)) - 15;
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(t * 1.6 + i);
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(251, 207, 232, 0.85)' : 'rgba(255, 241, 242, 0.82)';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 5.2, 2.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    } else if (biome === 'aurora') {
+      // Pastel twilight stars + iridescent drifting aurora ribbons
+      for (let i = 0; i < 28; i++) {
+        const sx = (i * 83 + 29) % WORLD_W;
+        const sy = (i * 37 + 17) % 195;
+        const tw = 0.28 + (Math.sin(t * 3 + i * 1.9) + 1) * 0.36;
+        ctx.fillStyle = `rgba(240, 249, 255, ${tw})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1.1 + (i % 2) * 0.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      for (let band = 0; band < 3; band++) {
+        const yBase = 88 + band * 46;
+        const grad = ctx.createLinearGradient(0, yBase - 40, 0, yBase + 90);
+        grad.addColorStop(0, 'rgba(103, 232, 249, 0)');
+        grad.addColorStop(0.5, band === 1 ? 'rgba(244, 114, 182, 0.24)' : 'rgba(103, 232, 249, 0.26)');
+        grad.addColorStop(1, 'rgba(167, 139, 250, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(0, yBase - 40);
+        for (let x = 0; x <= WORLD_W; x += 32) {
+          ctx.lineTo(x, yBase + Math.sin(x * 0.008 + t * (0.7 + band * 0.2) + band) * 28);
+        }
+        ctx.lineTo(WORLD_W, yBase + 90);
+        ctx.lineTo(0, yBase + 90);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    } else if (biome === 'meadow') {
+      // Sunlit floating clouds & cheerful fluttering golden/sky butterflies
+      for (let i = 0; i < 4; i++) {
+        const cx = ((i * 280 + t * (9 + i * 2.4)) % (WORLD_W + 220)) - 110;
+        const cy = 68 + (i % 2) * 32 + Math.sin(t * 0.5 + i) * 5;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+        ctx.beginPath();
+        ctx.arc(cx - 22, cy + 5, 22, 0, Math.PI * 2);
+        ctx.arc(cx, cy - 5, 30, 0, Math.PI * 2);
+        ctx.arc(cx + 22, cy + 6, 20, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      for (let i = 0; i < 10; i++) {
+        const bx = ((i * 107 + t * 28) % (WORLD_W + 40)) - 20;
+        const by = 120 + (i * 41) % 300 + Math.sin(t * 3.4 + i) * 18;
+        const flap = Math.abs(Math.sin(t * 11 + i)) * 5 + 1;
+        ctx.fillStyle = i % 2 === 0 ? '#fde047' : '#f9a8d4';
+        ctx.beginPath();
+        ctx.ellipse(bx - 3, by, flap, 2.8, -0.3, 0, Math.PI * 2);
+        ctx.ellipse(bx + 3, by, flap, 2.8, 0.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (biome === 'pearl') {
+      // Golden sunlit caustic rays & abundant glowing pearl bubbles
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      for (let i = 0; i < 5; i++) {
+        const rx = 90 + i * 205 + Math.sin(t * 0.38 + i) * 38;
+        const grad = ctx.createLinearGradient(rx, 0, rx + 75, WORLD_H);
+        grad.addColorStop(0, 'rgba(254, 249, 195, 0.2)');
+        grad.addColorStop(1, 'rgba(45, 212, 191, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(rx - 22, 0);
+        ctx.lineTo(rx + 42, 0);
+        ctx.lineTo(rx + 150, WORLD_H);
+        ctx.lineTo(rx + 36, WORLD_H);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
     } else if (biome === 'jungle') {
       // Emerald canopy god-rays + drifting bioluminescent fireflies
       ctx.save();
@@ -3069,20 +3696,6 @@ export class DownstreamEngine {
         ctx.fill();
       }
       ctx.restore();
-      for (let i = 0; i < 34; i++) {
-        const bx = ((i * 73 + Math.sin(t * 1.3 + i) * 18) % WORLD_W + WORLD_W) % WORLD_W;
-        const by = ((i * 49 - t * (20 + (i % 4) * 8)) % WORLD_H + WORLD_H) % WORLD_H;
-        const r = 1.8 + (i % 3) * 1.6;
-        ctx.strokeStyle = i % 2 === 0 ? 'rgba(255, 241, 242, 0.55)' : 'rgba(165, 243, 252, 0.55)';
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        ctx.arc(bx, by, r, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = 'rgba(255,255,255,0.65)';
-        ctx.beginPath();
-        ctx.arc(bx - r * 0.3, by - r * 0.3, r * 0.28, 0, Math.PI * 2);
-        ctx.fill();
-      }
     } else {
       // Arctic: Twinkling starlight behind rippling Aurora Borealis
       for (let i = 0; i < 26; i++) {
@@ -3095,7 +3708,6 @@ export class DownstreamEngine {
         ctx.fill();
       }
 
-      // Arctic: Rippling Northern Lights Aurora Curtains
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
       for (let band = 0; band < 3; band++) {
@@ -3121,7 +3733,6 @@ export class DownstreamEngine {
       }
       ctx.restore();
 
-      // Gentle falling crystalline snowflakes
       for (let i = 0; i < 40; i++) {
         const sx = ((i * 67 + Math.sin(t * 1.1 + i) * 26 + t * 14) % WORLD_W + WORLD_W) % WORLD_W;
         const sy = ((i * 41 + t * (28 + (i % 5) * 9)) % WORLD_H + WORLD_H) % WORLD_H;
@@ -3132,6 +3743,25 @@ export class DownstreamEngine {
         ctx.fill();
       }
     }
+
+    // Lively rising moving iridescent bubbles across ALL biomes!
+    ctx.save();
+    for (let i = 0; i < 28; i++) {
+      const bx = ((i * 73 + Math.sin(t * 1.2 + i * 1.3) * 20) % WORLD_W + WORLD_W) % WORLD_W;
+      const by = ((i * 49 - t * (20 + (i % 4) * 9)) % WORLD_H + WORLD_H) % WORLD_H;
+      const r = 2 + (i % 4) * 1.45;
+      ctx.strokeStyle =
+        i % 3 === 0 ? 'rgba(255, 241, 242, 0.48)' : 'rgba(165, 243, 252, 0.52)';
+      ctx.lineWidth = 1.15;
+      ctx.beginPath();
+      ctx.arc(bx, by, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.68)';
+      ctx.beginPath();
+      ctx.arc(bx - r * 0.3, by - r * 0.3, r * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   private renderCurrents(ctx: CanvasRenderingContext2D) {
@@ -3238,25 +3868,25 @@ export class DownstreamEngine {
         ctx.roundRect(lp.x, lp.y, lp.w, lp.h, 6);
         ctx.fill();
       } else {
-        // Bubbling molten magma pool
+        // Warm golden-amber geothermal hot spring (PG friendly, sunlit!)
         const grad = ctx.createLinearGradient(lp.x, lp.y, lp.x, lp.y + lp.h);
-        grad.addColorStop(0, '#fef08a');
-        grad.addColorStop(0.28, '#f97316');
-        grad.addColorStop(1, '#b91c1c');
+        grad.addColorStop(0, '#fef9c3');
+        grad.addColorStop(0.35, '#fbbf24');
+        grad.addColorStop(1, '#d97706');
         ctx.fillStyle = grad;
-        ctx.shadowColor = 'rgba(249, 115, 22, 0.72)';
-        ctx.shadowBlur = 16;
+        ctx.shadowColor = 'rgba(251, 191, 36, 0.58)';
+        ctx.shadowBlur = 14;
         ctx.beginPath();
         ctx.roundRect(lp.x, lp.y, lp.w, lp.h, 6);
         ctx.fill();
 
-        // Glowing surface crust ripples
+        // Soft bubbling hot-spring steam domes
         ctx.shadowBlur = 0;
-        ctx.fillStyle = 'rgba(254, 249, 195, 0.85)';
+        ctx.fillStyle = 'rgba(255, 251, 235, 0.85)';
         const count = Math.max(2, Math.floor(lp.w / 24));
         for (let i = 0; i < count; i++) {
           const bx = lp.x + 12 + (i + 0.5) * ((lp.w - 24) / count);
-          const br = 2.5 + Math.abs(Math.sin(t * 3.8 + i * 1.9 + lp.phase)) * 3.6;
+          const br = 2.5 + Math.abs(Math.sin(t * 3.4 + i * 1.9 + lp.phase)) * 3.6;
           ctx.beginPath();
           ctx.arc(bx, lp.y + 3, br, Math.PI, 0);
           ctx.fill();
@@ -3641,6 +4271,65 @@ export class DownstreamEngine {
       ctx.stroke();
       ctx.restore();
     }
+
+    // Placed Coral Magnets
+    for (const m of this.magnets) {
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      const pulse = 0.65 + Math.sin(m.phase * 1.2) * 0.25;
+      ctx.strokeStyle = `rgba(52, 211, 153, ${0.28 * pulse})`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 7]);
+      ctx.beginPath();
+      ctx.arc(0, 0, m.radius * (0.45 + (m.phase % 1) * 0.55), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 24);
+      glow.addColorStop(0, '#ecfdf5');
+      glow.addColorStop(0.45, '#34d399');
+      glow.addColorStop(1, 'rgba(52, 211, 153, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 24, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 10, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Placed Bubble Jets
+    for (const g of this.placedGeysers) {
+      ctx.save();
+      const grad = ctx.createLinearGradient(g.x, g.y, g.x, g.y - g.height);
+      grad.addColorStop(0, 'rgba(103, 232, 249, 0.72)');
+      grad.addColorStop(0.6, 'rgba(56, 189, 248, 0.25)');
+      grad.addColorStop(1, 'rgba(224, 242, 254, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(g.x - g.width * 0.42, g.y);
+      ctx.lineTo(g.x - g.width * 0.65, g.y - g.height);
+      ctx.lineTo(g.x + g.width * 0.65, g.y - g.height);
+      ctx.lineTo(g.x + g.width * 0.42, g.y);
+      ctx.closePath();
+      ctx.fill();
+
+      for (let i = 0; i < 5; i++) {
+        const pt = (this.elapsed * 2.6 + i * 0.2) % 1;
+        const py = g.y - pt * g.height;
+        const w = 13 + pt * 20;
+        ctx.strokeStyle = `rgba(224, 242, 254, ${(1 - pt) * 0.85})`;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.ellipse(g.x, py, w, 4.5 + pt * 2.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 
   private renderCoins(ctx: CanvasRenderingContext2D) {
@@ -3779,10 +4468,28 @@ export class DownstreamEngine {
 
       ctx.restore();
 
+      // Shimmering Pearl Shield protective bubble
+      if (f.shieldTimer && f.shieldTimer > 0) {
+        ctx.save();
+        const r = f.size * 1.48;
+        const bg = ctx.createRadialGradient(f.x - r * 0.3, f.y - r * 0.3, 1, f.x, f.y, r);
+        bg.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+        bg.addColorStop(0.65, 'rgba(249, 168, 212, 0.22)');
+        bg.addColorStop(1, 'rgba(103, 232, 249, 0.48)');
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // Gasping dry-out indicator ring above stranded fish
       if (f.dryTime > 1.8) {
         const pct = Math.min(1, f.dryTime / f.maxDryTime);
-        ctx.strokeStyle = pct > 0.7 ? '#ef4444' : '#fdba74';
+        ctx.strokeStyle = pct > 0.7 ? '#f59e0b' : '#fdba74';
         ctx.lineWidth = 2.6;
         ctx.beginPath();
         ctx.arc(f.x, f.y - f.size - 8, 5.5, -Math.PI / 2, -Math.PI / 2 + pct * Math.PI * 2);
@@ -3847,19 +4554,22 @@ export class DownstreamEngine {
       if (!h.alive) continue;
       ctx.save();
       ctx.translate(h.x, h.y);
+      if (h.type === 'crab' && h.groundAngle) {
+        ctx.rotate(h.groundAngle);
+      }
       ctx.scale(h.facing, 1);
 
       if (h.stunTimer > 0) {
-        ctx.globalAlpha = 0.58;
+        ctx.globalAlpha = 0.62;
       }
 
       if (h.type === 'shark') {
         // White ocean surface wake behind shark
-        ctx.strokeStyle = 'rgba(224, 242, 254, 0.55)';
+        ctx.strokeStyle = 'rgba(224, 242, 254, 0.62)';
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(-26, -2);
-        ctx.lineTo(-52 - Math.sin(h.phase * 2) * 8, 2);
+        ctx.lineTo(-56 - Math.sin(h.phase * 2) * 8, 2);
         ctx.stroke();
 
         // Sculpted 3D dorsal fin
@@ -3878,43 +4588,44 @@ export class DownstreamEngine {
         const sGrad = ctx.createLinearGradient(0, -14, 0, 20);
         sGrad.addColorStop(0, '#64748b');
         sGrad.addColorStop(0.55, '#334155');
-        sGrad.addColorStop(1, '#cbd5e1');
+        sGrad.addColorStop(1, '#e2e8f0');
         ctx.fillStyle = sGrad;
         ctx.beginPath();
         ctx.ellipse(0, 4, 38, 19, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Snapping crimson mouth & sharp ivory teeth
-        ctx.fillStyle = '#991b1b';
+        // PG playful cartoon grin & pearly teeth (zero blood!)
+        ctx.fillStyle = '#334155';
         ctx.beginPath();
-        ctx.arc(21, 5, 7 + h.jawOpen * 6, 0, Math.PI);
+        ctx.arc(21, 5, 6.5 + h.jawOpen * 5, 0, Math.PI);
         ctx.fill();
         ctx.fillStyle = '#f8fafc';
         for (let t = -1; t <= 1; t++) {
           ctx.beginPath();
           ctx.moveTo(19 + t * 5, 5);
-          ctx.lineTo(21.5 + t * 5, 11 + h.jawOpen * 3);
+          ctx.lineTo(21.5 + t * 5, 10 + h.jawOpen * 2.5);
           ctx.lineTo(24 + t * 5, 5);
           ctx.closePath();
           ctx.fill();
         }
-        // Fierce eye
+        // Expressive cartoon eye
         ctx.fillStyle = '#fef08a';
         ctx.beginPath();
-        ctx.arc(17, -4, 3.6, 0, Math.PI * 2);
+        ctx.arc(17, -4, 3.8, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#0f172a';
         ctx.beginPath();
-        ctx.arc(18, -4, 1.8, 0, Math.PI * 2);
+        ctx.arc(18.2, -4, 1.9, 0, Math.PI * 2);
         ctx.fill();
       } else if (h.type === 'piranha') {
+        // Bright coral-teal PG Coral Nipper (no dark blood red!)
         const pg = ctx.createRadialGradient(4, -4, 2, 0, 0, 18);
         if (h.awake) {
-          pg.addColorStop(0, '#f87171');
-          pg.addColorStop(0.65, '#dc2626');
-          pg.addColorStop(1, '#7f1d1d');
+          pg.addColorStop(0, '#fde047');
+          pg.addColorStop(0.5, '#fb923c');
+          pg.addColorStop(1, '#0f766e');
         } else {
-          pg.addColorStop(0, '#94a3b8');
+          pg.addColorStop(0, '#bae6fd');
           pg.addColorStop(1, '#334155');
         }
         ctx.fillStyle = pg;
@@ -3927,13 +4638,13 @@ export class DownstreamEngine {
         ctx.lineTo(-26, 9 + Math.sin(h.phase * 3) * 3);
         ctx.closePath();
         ctx.fill();
-        ctx.fillStyle = '#fef2f2';
+        ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(7, -3, 3.5, 0, Math.PI * 2);
+        ctx.arc(7, -3, 3.6, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#0f172a';
         ctx.beginPath();
-        ctx.arc(8, -3, 1.7, 0, Math.PI * 2);
+        ctx.arc(8.1, -3, 1.8, 0, Math.PI * 2);
         ctx.fill();
         if (!h.awake) {
           ctx.scale(h.facing, 1);
@@ -3941,6 +4652,55 @@ export class DownstreamEngine {
           ctx.font = 'bold 11px sans-serif';
           ctx.fillText('zZ', 8, -13 + Math.sin(this.elapsed * 2.5) * 3);
         }
+      } else if (h.type === 'crab') {
+        // Realistic terrain-hugging sand crab with animated scuttling legs!
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+        ctx.beginPath();
+        ctx.ellipse(0, 9, 17, 4.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const step = Math.sin(h.phase * 4.5);
+        ctx.strokeStyle = '#ea580c';
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = 'round';
+        for (let l = -1; l <= 1; l++) {
+          const swing = l === 0 ? -step * 3 : step * 3;
+          ctx.beginPath();
+          ctx.moveTo(-10 + l * 4, 3);
+          ctx.lineTo(-17 + l * 5, 8 + swing * 0.5);
+          ctx.moveTo(10 + l * 4, 3);
+          ctx.lineTo(17 + l * 5, 8 - swing * 0.5);
+          ctx.stroke();
+        }
+        // Shell body
+        const cg = ctx.createRadialGradient(-3, -5, 2, 0, 0, 16);
+        cg.addColorStop(0, '#fdba74');
+        cg.addColorStop(0.55, '#f97316');
+        cg.addColorStop(1, '#c2410c');
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 14, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Cute raised claws
+        const snap = h.jawOpen > 0 ? 4 : Math.sin(h.phase * 2) * 1.6;
+        ctx.fillStyle = '#fb923c';
+        ctx.beginPath();
+        ctx.arc(14, -7 - snap * 0.3, 5.5, 0.3, Math.PI * 1.85);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(-14, -7 + snap * 0.3, 5.5, -Math.PI * 0.85, Math.PI * 0.7);
+        ctx.fill();
+        // Eye stalks
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(-4.5, -10, 3.2, 0, Math.PI * 2);
+        ctx.arc(4.5, -10, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(-4, -10, 1.5, 0, Math.PI * 2);
+        ctx.arc(5, -10, 1.5, 0, Math.PI * 2);
+        ctx.fill();
       } else if (h.type === 'seagull') {
         const wing = Math.sin(h.phase * 2.4) * 15;
         ctx.strokeStyle = '#ffffff';
@@ -3988,6 +4748,22 @@ export class DownstreamEngine {
         ctx.lineWidth = 2.4;
         ctx.beginPath();
         ctx.ellipse(0, -20, 13, 4.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Iridescent floating soap bubble when trapped safely by Bubble Dart / Sun Prism!
+      if ((h.bubbleFloatTimer ?? 0) > 0) {
+        const br = h.type === 'shark' ? 42 : 28;
+        const trap = ctx.createRadialGradient(-br * 0.3, -br * 0.3, 2, 0, 0, br);
+        trap.addColorStop(0, 'rgba(255, 255, 255, 0.6)');
+        trap.addColorStop(0.65, 'rgba(165, 243, 252, 0.25)');
+        trap.addColorStop(1, 'rgba(249, 168, 212, 0.55)');
+        ctx.fillStyle = trap;
+        ctx.beginPath();
+        ctx.arc(0, 0, br, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.lineWidth = 2.2;
         ctx.stroke();
       }
 
@@ -4224,18 +5000,20 @@ export class DownstreamEngine {
         ctx.arc(6, -13, 2.8, 0, Math.PI * 2);
         ctx.fill();
       } else if (p.type === 'harpoon') {
-        ctx.strokeStyle = '#e2e8f0';
-        ctx.lineWidth = 4.5;
+        // PG Bubble Dart: glowing cyan bubble wand tip!
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 4;
         ctx.beginPath();
-        ctx.moveTo(-30, 0);
-        ctx.lineTo(16, 0);
+        ctx.moveTo(-26, 0);
+        ctx.lineTo(14, 0);
         ctx.stroke();
-        ctx.fillStyle = '#ef4444';
+        ctx.fillStyle = '#38bdf8';
         ctx.beginPath();
-        ctx.moveTo(14, -8);
-        ctx.lineTo(30, 0);
-        ctx.lineTo(14, 8);
-        ctx.closePath();
+        ctx.arc(16, 0, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(14, -2.5, 2.5, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -4324,21 +5102,27 @@ export class DownstreamEngine {
   private buildHudSnapshot(): HudSnapshot {
     const aliveFish = this.fish.filter((f) => f.alive && !f.saved).length;
     let stars = 0;
-    if (this.savedFish >= this.level.quota) stars = 1;
+    if (this.savedFish >= this.effectiveQuota) stars = 1;
     if (this.savedFish >= this.level.star2) stars = 2;
     if (this.savedFish >= this.level.star3) stars = 3;
+
+    const toolCosts = {} as Record<ToolId, number>;
+    for (const id of TOOL_ORDER) {
+      toolCosts[id] = getEscalatingToolCost(TOOL_META[id].coinCost, this.toolBuyCounts[id] ?? 0);
+    }
 
     return {
       levelId: this.level.id,
       levelName: this.level.name,
       biome: this.level.biome,
       mode: this.mode,
+      difficulty: this.difficulty,
       totalFish: this.level.totalFish,
       spawnedFish: this.spawnedFish,
       aliveFish,
       savedFish: this.savedFish,
       lostFish: this.lostFish,
-      quota: this.level.quota,
+      quota: this.effectiveQuota,
       coinsEarned: this.coinsEarned,
       totalCoins: this.totalCoinsBank + this.coinsEarned,
       score: this.score,
@@ -4346,6 +5130,9 @@ export class DownstreamEngine {
       elapsed: this.elapsed,
       speed: this.speed,
       tools: { ...this.tools },
+      toolBuyCounts: { ...this.toolBuyCounts },
+      toolCosts,
+      visibleTools: [...this.visibleTools],
       selectedTool: this.selectedTool,
       outcome: this.outcome,
       stars,

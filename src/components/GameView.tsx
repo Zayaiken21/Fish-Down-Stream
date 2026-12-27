@@ -18,9 +18,11 @@ import { DownstreamEngine } from '../game/engine';
 import { WORLD_H, WORLD_W } from '../game/levels';
 import type { P2PMeshManager } from '../game/p2p';
 import {
+  DIFFICULTY_META,
   TOOL_META,
   TOOL_ORDER,
   type BiomeId,
+  type DifficultyMode,
   type GameMode,
   type HudSnapshot,
   type LevelDef,
@@ -47,6 +49,7 @@ export interface MultiplayerGameSession {
   versusStats: Record<string, VersusPlayerStat>;
   remoteCursors: RemoteCursor[];
   incomingCmdQueueRef: React.MutableRefObject<Array<{ cmd: PlayerCommand; color: string }>>;
+  incomingBuyQueueRef: React.MutableRefObject<Array<{ tool: ToolId; qty: number; buyerName: string }>>;
   incomingHostSyncRef: React.MutableRefObject<TeamHostSyncState | null>;
   mesh: P2PMeshManager | null;
   onReturnToLobby: () => void;
@@ -56,6 +59,10 @@ export interface MultiplayerGameSession {
 interface GameViewProps {
   level: LevelDef;
   mode: GameMode;
+  difficulty: DifficultyMode;
+  loadoutTools: ToolId[];
+  reserveTools?: Partial<Record<ToolId, number>>;
+  onConsumeReserve?: () => void;
   survivalWave: number;
   coinsBank: number;
   muted: boolean;
@@ -73,14 +80,22 @@ const BIOME_BACKDROP: Record<BiomeId, string> = {
   tropical: 'bg-gradient-to-b from-[#0b6a88] via-[#074256] to-[#03242e]',
   canyon: 'bg-gradient-to-b from-[#5d3726] via-[#273842] to-[#062430]',
   arctic: 'bg-gradient-to-b from-[#0f2948] via-[#0b3e5e] to-[#041d30]',
-  volcano: 'bg-gradient-to-b from-[#6c2614] via-[#2d1d24] to-[#05232e]',
+  volcano: 'bg-gradient-to-b from-[#9a5b25] via-[#2c6b78] to-[#08303b]',
   jungle: 'bg-gradient-to-b from-[#0a5448] via-[#073a3b] to-[#031f26]',
   coral: 'bg-gradient-to-b from-[#0c5ea8] via-[#08467a] to-[#042340]',
+  sakura: 'bg-gradient-to-b from-[#c97ea1] via-[#4a7c9b] to-[#0b3a4a]',
+  aurora: 'bg-gradient-to-b from-[#1e4d6b] via-[#135b6b] to-[#062b38]',
+  meadow: 'bg-gradient-to-b from-[#3f8fbf] via-[#267c72] to-[#0a3c3d]',
+  pearl: 'bg-gradient-to-b from-[#3d7ea6] via-[#1b5e7a] to-[#062a3d]',
 };
 
 export const GameView: React.FC<GameViewProps> = ({
   level,
   mode,
+  difficulty,
+  loadoutTools,
+  reserveTools,
+  onConsumeReserve,
   survivalWave,
   coinsBank,
   muted,
@@ -97,11 +112,42 @@ export const GameView: React.FC<GameViewProps> = ({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<DownstreamEngine | null>(null);
 
+  const buildZeroToolMap = (): Record<ToolId, number> => ({
+    bomb: 0,
+    plant: 0,
+    harpoon: 0,
+    fan: 0,
+    freeze: 0,
+    vortex: 0,
+    net: 0,
+    bubble: 0,
+    magnet: 0,
+    geyser: 0,
+    prism: 0,
+  });
+
+  const buildInitialCostMap = (): Record<ToolId, number> => ({
+    bomb: TOOL_META.bomb.coinCost,
+    plant: TOOL_META.plant.coinCost,
+    harpoon: TOOL_META.harpoon.coinCost,
+    fan: TOOL_META.fan.coinCost,
+    freeze: TOOL_META.freeze.coinCost,
+    vortex: TOOL_META.vortex.coinCost,
+    net: TOOL_META.net.coinCost,
+    bubble: TOOL_META.bubble.coinCost,
+    magnet: TOOL_META.magnet.coinCost,
+    geyser: TOOL_META.geyser.coinCost,
+    prism: TOOL_META.prism.coinCost,
+  });
+
+  const initialVisibleTools = mode === 'freeplay' ? TOOL_ORDER : loadoutTools;
+
   const [hud, setHud] = useState<HudSnapshot>({
     levelId: level.id,
     levelName: level.name,
     biome: level.biome,
     mode,
+    difficulty,
     totalFish: level.totalFish,
     spawnedFish: 0,
     aliveFish: 0,
@@ -122,9 +168,18 @@ export const GameView: React.FC<GameViewProps> = ({
       freeze: mode === 'freeplay' ? 99 : level.tools.freeze ?? 0,
       vortex: mode === 'freeplay' ? 99 : level.tools.vortex ?? 0,
       net: mode === 'freeplay' ? 99 : level.tools.net ?? 0,
+      bubble: mode === 'freeplay' ? 99 : level.tools.bubble ?? 0,
+      magnet: mode === 'freeplay' ? 99 : level.tools.magnet ?? 0,
+      geyser: mode === 'freeplay' ? 99 : level.tools.geyser ?? 0,
+      prism: mode === 'freeplay' ? 99 : level.tools.prism ?? 0,
     },
+    toolBuyCounts: buildZeroToolMap(),
+    toolCosts: buildInitialCostMap(),
+    visibleTools: initialVisibleTools,
     selectedTool:
-      TOOL_ORDER.find((t) => (mode === 'freeplay' ? true : (level.tools[t] ?? 0) > 0)) ?? 'bomb',
+      initialVisibleTools.find((t) => (mode === 'freeplay' ? true : (level.tools[t] ?? 0) > 0)) ??
+      initialVisibleTools[0] ??
+      'bomb',
     outcome: 'playing',
     stars: 0,
     hint: level.hint,
@@ -140,6 +195,12 @@ export const GameView: React.FC<GameViewProps> = ({
   onRoundCompleteRef.current = onRoundComplete;
   const onSpendCoinsRef = useRef(onSpendCoins);
   onSpendCoinsRef.current = onSpendCoins;
+  const loadoutToolsRef = useRef(loadoutTools);
+  loadoutToolsRef.current = loadoutTools;
+  const reserveToolsRef = useRef(reserveTools);
+  reserveToolsRef.current = reserveTools;
+  const onConsumeReserveRef = useRef(onConsumeReserve);
+  onConsumeReserveRef.current = onConsumeReserve;
 
   const mpRef = useRef(multiplayerSession);
   mpRef.current = multiplayerSession;
@@ -166,6 +227,18 @@ export const GameView: React.FC<GameViewProps> = ({
           s.mesh.broadcastGame({ type: 'cmd', cmd });
         }
       },
+      onLocalBuyTool: (tool, qty) => {
+        const s = mpRef.current;
+        if (s?.mesh && s.matchMode === 'team') {
+          s.mesh.broadcastGame({
+            type: 'buy-tool',
+            tool,
+            qty,
+            buyerId: s.myUid,
+            buyerName: s.myName,
+          });
+        }
+      },
       onLocalCursor: (x, y, tool, active) => {
         const s = mpRef.current;
         if (s?.mesh && s.matchMode === 'team') {
@@ -185,14 +258,22 @@ export const GameView: React.FC<GameViewProps> = ({
       },
     });
     engineRef.current = engine;
-    engine.loadLevel(level, mode, coinsBank, survivalWave);
+    const reserve = mode !== 'freeplay' ? reserveToolsRef.current : undefined;
+    engine.loadLevel(level, mode, coinsBank, survivalWave, {
+      difficulty,
+      loadoutTools: loadoutToolsRef.current,
+      reserveTools: reserve,
+    });
+    if (reserve && Object.values(reserve).some((v) => (v ?? 0) > 0)) {
+      onConsumeReserveRef.current?.();
+    }
     engine.startLoop();
 
     return () => {
       engine.stopLoop();
       engineRef.current = null;
     };
-  }, [level, mode, survivalWave]);
+  }, [level, mode, survivalWave, difficulty]);
 
   // Drain incoming remote commands & host sync state in Team Co-op
   useEffect(() => {
@@ -204,6 +285,13 @@ export const GameView: React.FC<GameViewProps> = ({
 
       if (mp.matchMode === 'team') {
         engine.setRemoteCursors(mp.remoteCursors);
+        const buyQueue = mp.incomingBuyQueueRef.current;
+        while (buyQueue.length > 0) {
+          const item = buyQueue.shift();
+          if (item) {
+            engine.applyRemoteBuyTool(item.tool, item.qty, item.buyerName);
+          }
+        }
         const queue = mp.incomingCmdQueueRef.current;
         while (queue.length > 0) {
           const item = queue.shift();
@@ -216,7 +304,7 @@ export const GameView: React.FC<GameViewProps> = ({
           mp.incomingHostSyncRef.current = null;
         }
       }
-    }, 50);
+    }, 30);
     return () => window.clearInterval(timer);
   }, [Boolean(multiplayerSession)]);
 
@@ -264,8 +352,11 @@ export const GameView: React.FC<GameViewProps> = ({
   const handleRestart = useCallback(() => {
     setPaused(false);
     setHintDismissed(false);
-    engineRef.current?.loadLevel(level, mode, coinsBank, survivalWave);
-  }, [level, mode, coinsBank, survivalWave]);
+    engineRef.current?.loadLevel(level, mode, coinsBank, survivalWave, {
+      difficulty,
+      loadoutTools: loadoutToolsRef.current,
+    });
+  }, [level, mode, coinsBank, survivalWave, difficulty]);
 
   const handleTogglePause = useCallback(() => {
     setPaused((prev) => {
@@ -295,12 +386,19 @@ export const GameView: React.FC<GameViewProps> = ({
     setTimeout(() => setRotateToast(false), 2200);
   }, []);
 
-  // Desktop keyboard shortcuts (1-7 tools, Space pause, F fast-forward, R restart, M mute)
+  // Desktop keyboard shortcuts (1-9, 0, - for active tools, Space pause, F fast-forward, R restart, M mute)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.key >= '1' && e.key <= '7') {
-        const tool = TOOL_ORDER[Number(e.key) - 1];
+      const list = hudRef.current.visibleTools;
+      if (e.key >= '1' && e.key <= '9') {
+        const tool = list[Number(e.key) - 1];
+        if (tool) engineRef.current?.setSelectedTool(tool);
+      } else if (e.key === '0') {
+        const tool = list[9];
+        if (tool) engineRef.current?.setSelectedTool(tool);
+      } else if (e.key === '-') {
+        const tool = list[10];
         if (tool) engineRef.current?.setSelectedTool(tool);
       } else if (e.key === ' ') {
         e.preventDefault();
@@ -347,10 +445,11 @@ export const GameView: React.FC<GameViewProps> = ({
     engineRef.current?.onPointerUp(wx, wy);
   };
 
-  const visibleTools: ToolId[] =
-    mode === 'freeplay'
+  const visibleTools: ToolId[] = hud.visibleTools?.length
+    ? hud.visibleTools
+    : mode === 'freeplay'
       ? TOOL_ORDER
-      : TOOL_ORDER.filter((t) => (level.tools[t] ?? 0) > 0 || hud.tools[t] > 0);
+      : loadoutTools;
 
   const progressPct = Math.min(100, Math.round((hud.savedFish / Math.max(1, hud.quota)) * 100));
   const quotaMet = hud.savedFish >= hud.quota;
@@ -379,6 +478,17 @@ export const GameView: React.FC<GameViewProps> = ({
               </div>
               <div className="hidden md:flex items-center gap-1.5 text-[10px] text-cyan-200/75 whitespace-nowrap">
                 <span className="capitalize">{mode}</span>
+                {hud.difficulty !== 'normal' && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span
+                      className="font-bold uppercase tracking-wide"
+                      style={{ color: DIFFICULTY_META[hud.difficulty].accent }}
+                    >
+                      {DIFFICULTY_META[hud.difficulty].label}
+                    </span>
+                  </>
+                )}
                 <span aria-hidden="true">·</span>
                 <span className="font-mono-num">{hud.score.toLocaleString()} pts</span>
               </div>
@@ -609,11 +719,14 @@ export const GameView: React.FC<GameViewProps> = ({
         {/* Adaptive Ergonomic Thumb-Zone Tool Dock */}
         <footer className="game-dock pb-safe shrink-0 z-20 bg-[#041f27]/92 border-t border-cyan-300/18 backdrop-blur-md">
           <div className="game-dock-inner">
-            {visibleTools.map((toolId) => {
+            {visibleTools.map((toolId, idx) => {
               const meta = TOOL_META[toolId];
               const count = hud.tools[toolId] ?? 0;
               const selected = hud.selectedTool === toolId;
               const empty = mode !== 'freeplay' && count <= 0;
+              const refillCost = hud.toolCosts?.[toolId] ?? meta.coinCost;
+              const canAfford = hud.totalCoins >= refillCost;
+              const slotKey = idx < 9 ? String(idx + 1) : idx === 9 ? '0' : '-';
 
               return (
                 <button
@@ -625,12 +738,18 @@ export const GameView: React.FC<GameViewProps> = ({
                       engineRef.current?.setSelectedTool(toolId);
                     }
                   }}
-                  title={`${meta.name} (${meta.hotkey}) — ${meta.shortDesc}`}
+                  title={
+                    empty
+                      ? `Buy +1 ${meta.name} for ${refillCost} coins (price rises per refill)`
+                      : `${meta.name} (${slotKey}) — ${meta.shortDesc}`
+                  }
                   className={`relative flex flex-col items-center justify-center min-w-[46px] sm:min-w-[60px] min-h-[42px] sm:min-h-[46px] px-1.5 py-1 rounded-xl transition cursor-pointer shrink-0 active:scale-95 ${
                     selected
                       ? 'bg-cyan-400 text-[#04242b] shadow-lg shadow-cyan-500/25'
                       : empty
-                        ? 'bg-white/5 text-white/45 border border-dashed border-amber-300/35 hover:bg-white/10'
+                        ? canAfford
+                          ? 'bg-amber-500/15 text-amber-100 border border-amber-300/60 hover:bg-amber-500/25'
+                          : 'bg-white/5 text-white/40 border border-dashed border-white/20 hover:bg-white/10'
                         : 'bg-white/8 text-teal-50 hover:bg-white/15'
                   }`}
                 >
@@ -641,13 +760,15 @@ export const GameView: React.FC<GameViewProps> = ({
                   <span
                     className={`absolute -top-1 -right-1 min-w-[17px] h-4 px-1 rounded-md text-[9px] font-mono-num font-bold flex items-center justify-center ${
                       empty
-                        ? 'bg-amber-400 text-slate-950'
+                        ? canAfford
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'bg-slate-800 text-white/60'
                         : selected
                           ? 'bg-[#04242b] text-cyan-300'
                           : 'bg-slate-900/90 text-white'
                     }`}
                   >
-                    {mode === 'freeplay' ? '∞' : empty ? `${meta.coinCost}c` : count}
+                    {mode === 'freeplay' ? '∞' : empty ? `+${refillCost}` : count}
                   </span>
                 </button>
               );

@@ -1,4 +1,57 @@
-export type BiomeId = 'tropical' | 'canyon' | 'arctic' | 'volcano' | 'jungle' | 'coral';
+export type BiomeId =
+  | 'tropical'
+  | 'canyon'
+  | 'arctic'
+  | 'volcano'
+  | 'jungle'
+  | 'coral'
+  | 'sakura'
+  | 'aurora'
+  | 'meadow'
+  | 'pearl';
+
+export type DifficultyMode = 'normal' | 'hard' | 'extreme';
+
+export const DIFFICULTY_META: Record<
+  DifficultyMode,
+  {
+    label: string;
+    shortDesc: string;
+    enemySpeedMult: number;
+    drySpeedMult: number;
+    quotaAddRatio: number;
+    coinMult: number;
+    accent: string;
+  }
+> = {
+  normal: {
+    label: 'Normal',
+    shortDesc: 'Balanced stream flow',
+    enemySpeedMult: 1.0,
+    drySpeedMult: 1.0,
+    quotaAddRatio: 0,
+    coinMult: 1.0,
+    accent: '#22d3ee',
+  },
+  hard: {
+    label: 'Hard',
+    shortDesc: 'Faster critters & tighter quota (+50% coins)',
+    enemySpeedMult: 1.32,
+    drySpeedMult: 1.28,
+    quotaAddRatio: 0.14,
+    coinMult: 1.5,
+    accent: '#fb923c',
+  },
+  extreme: {
+    label: 'Extreme',
+    shortDesc: 'Pro rapids, fierce pace (2× coins)',
+    enemySpeedMult: 1.62,
+    drySpeedMult: 1.5,
+    quotaAddRatio: 0.24,
+    coinMult: 2.0,
+    accent: '#f472b6',
+  },
+};
 
 export type GameMode = 'adventure' | 'freeplay' | 'survival';
 
@@ -17,7 +70,11 @@ export type ToolId =
   | 'fan'
   | 'freeze'
   | 'vortex'
-  | 'net';
+  | 'net'
+  | 'bubble'
+  | 'magnet'
+  | 'geyser'
+  | 'prism';
 
 export const TOOL_META: Record<
   ToolId,
@@ -25,74 +82,158 @@ export const TOOL_META: Record<
     name: string;
     shortDesc: string;
     coinCost: number;
+    unlockCost: number;
+    packQty: number;
+    packCost: number;
     hotkey: string;
     accent: string;
     radius: number;
     draggable: boolean;
+    biomeHint: string;
   }
 > = {
   bomb: {
     name: 'Bomb',
-    shortDesc: 'Blast rock, plants, ice & ledges',
+    shortDesc: 'Blast dirt, plants, ice & ledges',
     coinCost: 20,
+    unlockCost: 0,
+    packQty: 3,
+    packCost: 45,
     hotkey: '1',
     accent: '#f97316',
     radius: 52,
     draggable: false,
+    biomeHint: 'All Biomes',
   },
   plant: {
     name: 'Plant',
     shortDesc: 'Draw a living dam or ramp',
     coinCost: 15,
+    unlockCost: 0,
+    packQty: 3,
+    packCost: 35,
     hotkey: '2',
     accent: '#10b981',
     radius: 16,
     draggable: true,
+    biomeHint: 'Lagoon & Meadow',
   },
   harpoon: {
-    name: 'Harpoon',
-    shortDesc: 'Neutralize sharks, piranhas & gulls',
+    name: 'Bubble Dart',
+    shortDesc: 'Float hazards safely away in bubbles',
     coinCost: 18,
+    unlockCost: 0,
+    packQty: 3,
+    packCost: 40,
     hotkey: '3',
-    accent: '#ef4444',
+    accent: '#38bdf8',
     radius: 38,
     draggable: false,
+    biomeHint: 'All Biomes',
   },
   fan: {
     name: 'Fan',
     shortDesc: 'Blow fish, water, clouds & switches',
     coinCost: 25,
+    unlockCost: 0,
+    packQty: 2,
+    packCost: 45,
     hotkey: '4',
-    accent: '#38bdf8',
+    accent: '#7dd3fc',
     radius: 120,
     draggable: true,
+    biomeHint: 'Canyon & Sky',
   },
   freeze: {
     name: 'Freeze',
-    shortDesc: 'Freeze water into solid ice bridges',
+    shortDesc: 'Freeze water & warm pools into bridges',
     coinCost: 22,
+    unlockCost: 0,
+    packQty: 2,
+    packCost: 40,
     hotkey: '5',
     accent: '#67e8f9',
     radius: 46,
     draggable: false,
+    biomeHint: 'Glacier & Springs',
   },
   vortex: {
     name: 'Vortex',
     shortDesc: 'Swirl & launch fish upward',
     coinCost: 30,
+    unlockCost: 0,
+    packQty: 2,
+    packCost: 52,
     hotkey: '6',
     accent: '#a78bfa',
     radius: 95,
     draggable: true,
+    biomeHint: 'Fjord & Reef',
   },
   net: {
     name: 'Net',
     shortDesc: 'Stretch a bouncy rescue hammock',
     coinCost: 20,
+    unlockCost: 0,
+    packQty: 2,
+    packCost: 38,
     hotkey: '7',
     accent: '#fbbf24',
     radius: 14,
     draggable: true,
+    biomeHint: 'Lagoon & Sakura',
+  },
+  bubble: {
+    name: 'Pearl Shield',
+    shortDesc: 'Wrap nearby fish in bouncy safe bubbles',
+    coinCost: 24,
+    unlockCost: 60,
+    packQty: 2,
+    packCost: 46,
+    hotkey: '8',
+    accent: '#f9a8d4',
+    radius: 82,
+    draggable: false,
+    biomeHint: 'Sakura & Pearl',
+  },
+  magnet: {
+    name: 'Coral Magnet',
+    shortDesc: 'Pull stray fish & coins into one stream',
+    coinCost: 26,
+    unlockCost: 85,
+    packQty: 2,
+    packCost: 50,
+    hotkey: '9',
+    accent: '#34d399',
+    radius: 145,
+    draggable: false,
+    biomeHint: 'Pearl & Jungle',
+  },
+  geyser: {
+    name: 'Bubble Jet',
+    shortDesc: 'Place a rising bubble column lift',
+    coinCost: 28,
+    unlockCost: 110,
+    packQty: 2,
+    packCost: 54,
+    hotkey: '0',
+    accent: '#22d3ee',
+    radius: 68,
+    draggable: false,
+    biomeHint: 'Sky & Springs',
+  },
+  prism: {
+    name: 'Sun Prism',
+    shortDesc: 'Rainbow wave calms clouds, pools & critters',
+    coinCost: 30,
+    unlockCost: 140,
+    packQty: 1,
+    packCost: 55,
+    hotkey: '-',
+    accent: '#fde047',
+    radius: 135,
+    draggable: false,
+    biomeHint: 'Aurora & Sakura',
   },
 };
 
@@ -104,7 +245,47 @@ export const TOOL_ORDER: ToolId[] = [
   'freeze',
   'vortex',
   'net',
+  'bubble',
+  'magnet',
+  'geyser',
+  'prism',
 ];
+
+export const DEFAULT_UNLOCKED_TOOLS: ToolId[] = [
+  'bomb',
+  'plant',
+  'harpoon',
+  'fan',
+  'freeze',
+  'vortex',
+  'net',
+];
+
+// Curated biome-specific tool rotation so each world feels fresh & uncluttered
+export const BIOME_LOADOUTS: Record<BiomeId, ToolId[]> = {
+  tropical: ['bomb', 'plant', 'harpoon', 'net', 'bubble', 'geyser'],
+  canyon: ['bomb', 'fan', 'plant', 'harpoon', 'geyser', 'net'],
+  arctic: ['freeze', 'bomb', 'vortex', 'net', 'prism', 'bubble'],
+  volcano: ['freeze', 'bomb', 'geyser', 'fan', 'prism', 'harpoon'],
+  jungle: ['plant', 'harpoon', 'magnet', 'vortex', 'fan', 'bomb'],
+  coral: ['vortex', 'bubble', 'magnet', 'freeze', 'harpoon', 'prism'],
+  sakura: ['bubble', 'net', 'prism', 'plant', 'fan', 'harpoon'],
+  aurora: ['prism', 'freeze', 'vortex', 'bubble', 'geyser', 'harpoon'],
+  meadow: ['geyser', 'fan', 'net', 'plant', 'magnet', 'bomb'],
+  pearl: ['magnet', 'bubble', 'vortex', 'prism', 'freeze', 'net'],
+};
+
+export const SLOT_UNLOCK_COSTS: Record<number, number> = {
+  4: 100,
+  5: 220,
+  6: 380,
+};
+
+export const MAX_TOOL_SLOTS = 6;
+
+export function getEscalatingToolCost(baseCost: number, buysThisMap: number): number {
+  return Math.round(baseCost * Math.pow(1.45, Math.max(0, buysThisMap)));
+}
 
 // Terrain grid cell material IDs
 export const MAT_EMPTY = 0;
@@ -141,6 +322,7 @@ export interface Fish {
   alive: boolean;
   saved: boolean;
   size: number;
+  shieldTimer?: number;
 }
 
 export interface SpawnerDef {
@@ -160,13 +342,13 @@ export interface SafeZoneDef {
 
 export interface HazardDef {
   id: string;
-  type: 'shark' | 'piranha' | 'seagull' | 'bug';
+  type: 'shark' | 'piranha' | 'seagull' | 'bug' | 'crab';
   x: number;
   y: number;
   minX: number;
   maxX: number;
   speed: number;
-  dormant?: boolean; // piranhas wake when water touches them
+  dormant?: boolean; // coral nippers wake when water touches them
 }
 
 export interface ActiveHazard extends HazardDef {
@@ -179,6 +361,8 @@ export interface ActiveHazard extends HazardDef {
   awake: boolean;
   swoopTarget?: { x: number; y: number } | null;
   jawOpen: number;
+  groundAngle?: number;
+  bubbleFloatTimer?: number;
 }
 
 export interface BoulderDef {
@@ -276,6 +460,26 @@ export interface PlacedNet {
   x2: number;
   y2: number;
   bouncePhase: number;
+}
+
+export interface PlacedMagnet {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  phase: number;
+  life: number;
+}
+
+export interface PlacedGeyser {
+  id: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  strength: number;
+  phase: number;
+  life: number;
 }
 
 export interface Projectile {
@@ -401,6 +605,7 @@ export interface HudSnapshot {
   levelName: string;
   biome: BiomeId;
   mode: GameMode;
+  difficulty: DifficultyMode;
   totalFish: number;
   spawnedFish: number;
   aliveFish: number;
@@ -414,6 +619,9 @@ export interface HudSnapshot {
   elapsed: number;
   speed: 1 | 2;
   tools: Record<ToolId, number>;
+  toolBuyCounts: Record<ToolId, number>;
+  toolCosts: Record<ToolId, number>;
+  visibleTools: ToolId[];
   selectedTool: ToolId;
   outcome: 'playing' | 'won' | 'lost';
   stars: number;
@@ -438,6 +646,12 @@ export interface SaveData {
   muted: boolean;
   freePlayUnlocked: boolean;
   survivalUnlocked: boolean;
+  difficulty: DifficultyMode;
+  maxSlots: number;
+  unlockedTools: ToolId[];
+  equippedTools: ToolId[];
+  reserveTools: Partial<Record<ToolId, number>>;
+  autoBiomeLoadout: boolean;
 }
 
 // Host-authoritative multiplayer blueprint for future online play

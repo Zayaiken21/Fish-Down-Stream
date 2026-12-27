@@ -1,12 +1,16 @@
 import React from 'react';
 import {
+  ArrowUpFromLine,
   Bomb,
-  Crosshair,
+  CircleDot,
   Fan,
   Grid2x2,
+  Magnet,
   Orbit,
   Snowflake,
+  Sparkles,
   Sprout,
+  Sun,
 } from 'lucide-react';
 import type { ToolId } from '../game/types';
 
@@ -20,7 +24,7 @@ export const ToolIcon: React.FC<{ tool: ToolId; className?: string }> = ({
     case 'plant':
       return <Sprout className={className} />;
     case 'harpoon':
-      return <Crosshair className={className} />;
+      return <CircleDot className={className} />;
     case 'fan':
       return <Fan className={className} />;
     case 'freeze':
@@ -29,5 +33,13 @@ export const ToolIcon: React.FC<{ tool: ToolId; className?: string }> = ({
       return <Orbit className={className} />;
     case 'net':
       return <Grid2x2 className={className} />;
+    case 'bubble':
+      return <Sparkles className={className} />;
+    case 'magnet':
+      return <Magnet className={className} />;
+    case 'geyser':
+      return <ArrowUpFromLine className={className} />;
+    case 'prism':
+      return <Sun className={className} />;
   }
 };

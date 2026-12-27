@@ -5,6 +5,7 @@ import {
   Flame,
   Lock,
   Play,
+  ShoppingBag,
   Sparkles,
   Star,
   Users,
@@ -14,10 +15,15 @@ import {
 import biomeTropicalImg from './assets/images/biome_tropical_sky_1798319770590.jpg';
 import biomeCanyonImg from './assets/images/biome_canyon_sky_1798319771499.jpg';
 import biomeArcticImg from './assets/images/biome_arctic_sky_1798319771677.jpg';
-import biomeVolcanoImg from './assets/images/biome_volcano_sky_1798323753676.jpg';
+import biomeVolcanoImg from './assets/images/biome_amber_sky_1798344132686.jpg';
 import biomeJungleImg from './assets/images/biome_jungle_sky_1798323754893.jpg';
 import biomeCoralImg from './assets/images/biome_coral_sky_1798323755024.jpg';
+import biomeSakuraImg from './assets/images/biome_sakura_sky_1798344131210.jpg';
+import biomeAuroraImg from './assets/images/biome_aurora_sky_1798344131530.jpg';
+import biomeMeadowImg from './assets/images/biome_meadow_sky_1798344131888.jpg';
+import biomePearlImg from './assets/images/biome_pearl_sky_1798344132361.jpg';
 import { GameView, type MultiplayerGameSession } from './components/GameView';
+import { ItemStoreModal } from './components/ItemStoreModal';
 import { MultiplayerView } from './components/MultiplayerView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -39,20 +45,27 @@ import {
   updateMyLobbyPlayer,
 } from './game/p2p';
 import { getTotalStars, loadSave, persistSave } from './game/storage';
-import type {
-  GameMode,
-  GameScreen,
-  HudSnapshot,
-  LevelDef,
-  LobbyDoc,
-  LobbyPlayerDoc,
-  MatchMode,
-  PeerLinkInfo,
-  PlayerCommand,
-  RemoteCursor,
-  SaveData,
-  TeamHostSyncState,
-  VersusPlayerStat,
+import {
+  BIOME_LOADOUTS,
+  DIFFICULTY_META,
+  MAX_TOOL_SLOTS,
+  SLOT_UNLOCK_COSTS,
+  TOOL_META,
+  type DifficultyMode,
+  type GameMode,
+  type GameScreen,
+  type HudSnapshot,
+  type LevelDef,
+  type LobbyDoc,
+  type LobbyPlayerDoc,
+  type MatchMode,
+  type PeerLinkInfo,
+  type PlayerCommand,
+  type RemoteCursor,
+  type SaveData,
+  type TeamHostSyncState,
+  type ToolId,
+  type VersusPlayerStat,
 } from './game/types';
 
 export function App() {
@@ -61,7 +74,8 @@ export function App() {
   const [mode, setMode] = useState<GameMode>('adventure');
   const [activeRoundId, setActiveRoundId] = useState<number>(1);
   const [survivalWave, setSurvivalWave] = useState<number>(1);
-  const [levelPack, setLevelPack] = useState<'classic' | 'pro'>('classic');
+  const [levelPack, setLevelPack] = useState<'classic' | 'pro' | 'bloom'>('classic');
+  const [storeOpen, setStoreOpen] = useState(false);
 
   // Instant login-free Global P2P Multiplayer State
   const myUid = useMemo(() => getOrCreatePlayerId(), []);
@@ -78,9 +92,12 @@ export function App() {
 
   const meshRef = useRef<P2PMeshManager | null>(null);
   const incomingCmdQueueRef = useRef<Array<{ cmd: PlayerCommand; color: string }>>([]);
+  const incomingBuyQueueRef = useRef<Array<{ tool: ToolId; qty: number; buyerName: string }>>([]);
   const incomingHostSyncRef = useRef<TeamHostSyncState | null>(null);
   const lobbyPlayersRef = useRef<LobbyPlayerDoc[]>([]);
   lobbyPlayersRef.current = lobbyPlayers;
+  const coinsRef = useRef<number>(save.coins);
+  coinsRef.current = save.coins;
 
   useEffect(() => {
     sound.setMuted(save.muted);
@@ -93,6 +110,21 @@ export function App() {
     if (mode === 'survival') return createSurvivalLevel(survivalWave);
     return getLevelById(activeRoundId);
   }, [mode, activeRoundId, survivalWave]);
+
+  const resolvedLoadoutTools: ToolId[] = useMemo(() => {
+    const unlocked = save.unlockedTools;
+    if (save.autoBiomeLoadout) {
+      const biomeOrder = BIOME_LOADOUTS[activeLevel.biome] ?? unlocked;
+      const merged = [
+        ...biomeOrder.filter((t) => unlocked.includes(t)),
+        ...unlocked.filter((t) => !biomeOrder.includes(t)),
+      ];
+      return merged.slice(0, save.maxSlots);
+    }
+    const custom = save.equippedTools.filter((t) => unlocked.includes(t));
+    if (custom.length > 0) return custom.slice(0, save.maxSlots);
+    return unlocked.slice(0, save.maxSlots);
+  }, [activeLevel.biome, save.autoBiomeLoadout, save.maxSlots, save.unlockedTools, save.equippedTools]);
 
   // Unlock & start intense dynamic music on first user gesture
   useEffect(() => {
@@ -138,13 +170,108 @@ export function App() {
   };
 
   const handleSpendCoins = useCallback((amount: number): boolean => {
-    let ok = false;
+    if (coinsRef.current < amount) return false;
+    coinsRef.current -= amount;
+    setSave((prev) => ({ ...prev, coins: Math.max(0, prev.coins - amount) }));
+    return true;
+  }, []);
+
+  const handleSetDifficulty = useCallback((difficulty: DifficultyMode) => {
+    sound.click();
+    setSave((prev) => ({ ...prev, difficulty }));
+  }, []);
+
+  const handleUnlockSlot = useCallback(() => {
     setSave((prev) => {
-      if (prev.coins < amount) return prev;
-      ok = true;
-      return { ...prev, coins: prev.coins - amount };
+      const nextSlot = prev.maxSlots + 1;
+      const cost = SLOT_UNLOCK_COSTS[nextSlot];
+      if (nextSlot > MAX_TOOL_SLOTS || cost === undefined || prev.coins < cost) return prev;
+      sound.click();
+      return {
+        ...prev,
+        coins: prev.coins - cost,
+        maxSlots: nextSlot,
+      };
     });
-    return ok;
+  }, []);
+
+  const handleUnlockTool = useCallback((toolId: ToolId) => {
+    setSave((prev) => {
+      if (prev.unlockedTools.includes(toolId)) return prev;
+      const cost = TOOL_META[toolId].unlockCost;
+      if (prev.coins < cost) return prev;
+      sound.click();
+      const nextUnlocked = [...prev.unlockedTools, toolId];
+      const nextEquipped =
+        !prev.autoBiomeLoadout && prev.equippedTools.length < prev.maxSlots
+          ? [...prev.equippedTools, toolId]
+          : prev.equippedTools;
+      return {
+        ...prev,
+        coins: prev.coins - cost,
+        unlockedTools: nextUnlocked,
+        equippedTools: nextEquipped,
+      };
+    });
+  }, []);
+
+  const handleBuyToolPack = useCallback((toolId: ToolId) => {
+    setSave((prev) => {
+      if (!prev.unlockedTools.includes(toolId)) return prev;
+      const meta = TOOL_META[toolId];
+      if (prev.coins < meta.packCost) return prev;
+      sound.click();
+      return {
+        ...prev,
+        coins: prev.coins - meta.packCost,
+        reserveTools: {
+          ...prev.reserveTools,
+          [toolId]: (prev.reserveTools[toolId] ?? 0) + meta.packQty,
+        },
+      };
+    });
+  }, []);
+
+  const handleToggleAutoBiome = useCallback((auto: boolean) => {
+    sound.click();
+    setSave((prev) => ({ ...prev, autoBiomeLoadout: auto }));
+  }, []);
+
+  const handleToggleEquipTool = useCallback((toolId: ToolId) => {
+    sound.click();
+    setSave((prev) => {
+      if (!prev.unlockedTools.includes(toolId)) return prev;
+      if (prev.autoBiomeLoadout) {
+        return {
+          ...prev,
+          autoBiomeLoadout: false,
+          equippedTools: [toolId, ...prev.equippedTools.filter((t) => t !== toolId)].slice(
+            0,
+            prev.maxSlots
+          ),
+        };
+      }
+      const already = prev.equippedTools.includes(toolId);
+      if (already) {
+        if (prev.equippedTools.length <= 1) return prev;
+        return {
+          ...prev,
+          equippedTools: prev.equippedTools.filter((t) => t !== toolId),
+        };
+      }
+      if (prev.equippedTools.length >= prev.maxSlots) return prev;
+      return {
+        ...prev,
+        equippedTools: [...prev.equippedTools, toolId],
+      };
+    });
+  }, []);
+
+  const handleConsumeReserve = useCallback(() => {
+    setSave((prev) => {
+      if (Object.keys(prev.reserveTools).length === 0) return prev;
+      return { ...prev, reserveTools: {} };
+    });
   }, []);
 
   const handleRoundComplete = useCallback((snap: HudSnapshot) => {
@@ -366,6 +493,9 @@ export function App() {
             color: sender?.color ?? '#38bdf8',
           });
         },
+        onBuyTool: (tool, qty, _buyerId, buyerName) => {
+          incomingBuyQueueRef.current.push({ tool, qty, buyerName });
+        },
         onCursor: (cursor) => {
           setRemoteCursors((prev) => ({ ...prev, [cursor.uid]: cursor }));
         },
@@ -378,6 +508,7 @@ export function App() {
         onMatchStart: (roundId, _matchMode) => {
           setVersusStats({});
           incomingCmdQueueRef.current = [];
+          incomingBuyQueueRef.current = [];
           incomingHostSyncRef.current = null;
           setMode('adventure');
           setActiveRoundId(roundId);
@@ -406,6 +537,7 @@ export function App() {
     (roundId: number, matchMode: MatchMode) => {
       setVersusStats({});
       incomingCmdQueueRef.current = [];
+      incomingBuyQueueRef.current = [];
       incomingHostSyncRef.current = null;
       meshRef.current?.broadcastGame({
         type: 'match-start',
@@ -467,6 +599,7 @@ export function App() {
       versusStats,
       remoteCursors: Object.values(remoteCursors),
       incomingCmdQueueRef,
+      incomingBuyQueueRef,
       incomingHostSyncRef,
       mesh: meshRef.current,
       onReturnToLobby: handleReturnToLobby,
@@ -504,6 +637,10 @@ export function App() {
         <GameView
           level={activeLevel}
           mode={mode}
+          difficulty={save.difficulty}
+          loadoutTools={resolvedLoadoutTools}
+          reserveTools={save.reserveTools}
+          onConsumeReserve={handleConsumeReserve}
           survivalWave={survivalWave}
           coinsBank={save.coins}
           muted={save.muted}
@@ -577,11 +714,23 @@ export function App() {
       range: string;
       img: string;
     }> = [
-      { id: 'volcano', title: 'Magma Caldera', range: 'R11–14', img: biomeVolcanoImg },
+      { id: 'volcano', title: 'Amber Springs', range: 'R11–14', img: biomeVolcanoImg },
       { id: 'jungle', title: 'Biolume Jungle', range: 'R15–18', img: biomeJungleImg },
       { id: 'coral', title: 'Coral Kingdom', range: 'R19–22', img: biomeCoralImg },
     ];
-    const biomes = levelPack === 'classic' ? classicBiomes : proBiomes;
+    const bloomBiomes: Array<{
+      id: 'sakura' | 'aurora' | 'meadow' | 'pearl';
+      title: string;
+      range: string;
+      img: string;
+    }> = [
+      { id: 'sakura', title: 'Sakura Rapids', range: 'R23–25', img: biomeSakuraImg },
+      { id: 'aurora', title: 'Aurora Fjord', range: 'R26–28', img: biomeAuroraImg },
+      { id: 'meadow', title: 'Sky Meadow', range: 'R29–31', img: biomeMeadowImg },
+      { id: 'pearl', title: 'Pearl Grotto', range: 'R32–34', img: biomePearlImg },
+    ];
+    const biomes =
+      levelPack === 'classic' ? classicBiomes : levelPack === 'pro' ? proBiomes : bloomBiomes;
 
     return (
       <div className="app-viewport bg-[#052930] text-white select-none">
@@ -619,6 +768,16 @@ export function App() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0 font-mono-num text-[11px] sm:text-xs font-bold">
+              <button
+                onClick={() => {
+                  sound.click();
+                  setStoreOpen(true);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-400/15 hover:bg-cyan-400/25 border border-cyan-300/35 text-cyan-100 text-[11px] font-bold transition cursor-pointer whitespace-nowrap"
+              >
+                <ShoppingBag className="w-3.5 h-3.5 text-cyan-300" />
+                Store
+              </button>
               <span className="inline-flex items-center gap-1 text-amber-300">
                 <Coins className="w-3.5 h-3.5" />
                 {save.coins}
@@ -631,35 +790,72 @@ export function App() {
           </div>
         </header>
 
-        {/* Zero-scroll fit for ALL 22 rounds via Classic (1-10) & Pro (11-22) packs! */}
-        <main className="flex-1 min-h-0 max-w-6xl w-full mx-auto px-2.5 sm:px-4 py-1.5 sm:py-2.5 pb-safe pl-safe pr-safe flex flex-col gap-1.5 sm:gap-2 overflow-hidden">
-          <div className="shrink-0 grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#041f27]/90 border border-cyan-300/18">
-            <button
-              onClick={() => {
-                sound.click();
-                setLevelPack('classic');
-              }}
-              className={`min-h-[30px] sm:min-h-[34px] rounded-lg text-[11px] sm:text-xs font-display font-bold transition cursor-pointer whitespace-nowrap ${
-                levelPack === 'classic'
-                  ? 'bg-cyan-400 text-[#052930] shadow'
-                  : 'text-cyan-100/80 hover:text-white'
-              }`}
-            >
-              Classic (R1–10)
-            </button>
-            <button
-              onClick={() => {
-                sound.click();
-                setLevelPack('pro');
-              }}
-              className={`min-h-[30px] sm:min-h-[34px] rounded-lg text-[11px] sm:text-xs font-display font-bold transition cursor-pointer whitespace-nowrap ${
-                levelPack === 'pro'
-                  ? 'bg-gradient-to-r from-orange-400 to-rose-500 text-white shadow'
-                  : 'text-cyan-100/80 hover:text-white'
-              }`}
-            >
-              Pro Pack (R11–22)
-            </button>
+        {/* All 34 rounds across Classic (1-10), Pro (11-22) & Sky & Bloom (23-34) */}
+        <main className="flex-1 min-h-0 max-w-6xl w-full mx-auto px-2.5 sm:px-4 py-1.5 sm:py-2 pb-safe pl-safe pr-safe flex flex-col gap-1.5 overflow-y-auto">
+          <div className="shrink-0 flex flex-col sm:flex-row gap-1.5">
+            <div className="flex-1 grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#041f27]/90 border border-cyan-300/18">
+              <button
+                onClick={() => {
+                  sound.click();
+                  setLevelPack('classic');
+                }}
+                className={`min-h-[30px] sm:min-h-[32px] rounded-lg text-[10px] sm:text-xs font-display font-bold transition cursor-pointer whitespace-nowrap ${
+                  levelPack === 'classic'
+                    ? 'bg-cyan-400 text-[#052930] shadow'
+                    : 'text-cyan-100/80 hover:text-white'
+                }`}
+              >
+                Classic (1–10)
+              </button>
+              <button
+                onClick={() => {
+                  sound.click();
+                  setLevelPack('pro');
+                }}
+                className={`min-h-[30px] sm:min-h-[32px] rounded-lg text-[10px] sm:text-xs font-display font-bold transition cursor-pointer whitespace-nowrap ${
+                  levelPack === 'pro'
+                    ? 'bg-gradient-to-r from-amber-400 to-teal-400 text-[#04242b] shadow'
+                    : 'text-cyan-100/80 hover:text-white'
+                }`}
+              >
+                Pro (11–22)
+              </button>
+              <button
+                onClick={() => {
+                  sound.click();
+                  setLevelPack('bloom');
+                }}
+                className={`min-h-[30px] sm:min-h-[32px] rounded-lg text-[10px] sm:text-xs font-display font-bold transition cursor-pointer whitespace-nowrap ${
+                  levelPack === 'bloom'
+                    ? 'bg-gradient-to-r from-pink-400 via-sky-300 to-emerald-300 text-[#04242b] shadow'
+                    : 'text-cyan-100/80 hover:text-white'
+                }`}
+              >
+                Bloom (23–34)
+              </button>
+            </div>
+
+            <div className="shrink-0 grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#041f27]/90 border border-cyan-300/18">
+              {(['normal', 'hard', 'extreme'] as DifficultyMode[]).map((d) => {
+                const active = save.difficulty === d;
+                const meta = DIFFICULTY_META[d];
+                return (
+                  <button
+                    key={d}
+                    onClick={() => handleSetDifficulty(d)}
+                    title={meta.shortDesc}
+                    className={`min-h-[28px] sm:min-h-[32px] px-2 sm:px-2.5 rounded-lg text-[10px] sm:text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'text-[#04242b] shadow'
+                        : 'text-cyan-100/75 hover:text-white'
+                    }`}
+                    style={active ? { backgroundColor: meta.accent } : undefined}
+                  >
+                    {meta.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
           <div className="rounds-container flex-1 min-h-0">
             {biomes.map((biome) => {
@@ -751,6 +947,17 @@ export function App() {
             })}
           </div>
         </main>
+        <ItemStoreModal
+          open={storeOpen}
+          save={save}
+          activeBiome={activeLevel.biome}
+          onClose={() => setStoreOpen(false)}
+          onUnlockSlot={handleUnlockSlot}
+          onUnlockTool={handleUnlockTool}
+          onBuyToolPack={handleBuyToolPack}
+          onToggleAutoBiome={handleToggleAutoBiome}
+          onToggleEquipTool={handleToggleEquipTool}
+        />
         <OfflineIndicator />
       </div>
     );
@@ -810,10 +1017,31 @@ export function App() {
             Fish Down Stream
           </h1>
           <p className="title-dock-sub mt-1 text-[11px] sm:text-xs font-semibold text-cyan-100/95 drop-shadow-[0_2px_6px_rgba(2,20,28,0.85)]">
-            {LEVELS.length} Handcrafted Rounds · 6 Detailed Worlds
+            {LEVELS.length} Handcrafted Rounds · 10 Beautiful Worlds
           </p>
 
-          <div className="title-dock-actions mt-3 flex items-center justify-center gap-2.5">
+          {/* Challenge Mode Toggle */}
+          <div className="mt-2 inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-black/32 border border-white/15 backdrop-blur-md">
+            {(['normal', 'hard', 'extreme'] as DifficultyMode[]).map((d) => {
+              const active = save.difficulty === d;
+              const meta = DIFFICULTY_META[d];
+              return (
+                <button
+                  key={d}
+                  onClick={() => handleSetDifficulty(d)}
+                  title={meta.shortDesc}
+                  className={`px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+                    active ? 'text-[#04242b] shadow' : 'text-cyan-50/85 hover:text-white'
+                  }`}
+                  style={active ? { backgroundColor: meta.accent } : undefined}
+                >
+                  {meta.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="title-dock-actions mt-2.5 flex items-center justify-center gap-2.5">
             <button
               onClick={() => handleStartRound(nextUnbeaten, 'adventure')}
               className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[46px] px-5 sm:px-7 rounded-xl bg-gradient-to-b from-orange-400 to-orange-500 hover:from-orange-300 hover:to-orange-400 text-white font-display font-bold text-sm sm:text-base shadow-xl shadow-orange-950/50 border border-orange-300/40 active:scale-[0.97] transition cursor-pointer whitespace-nowrap"
@@ -834,7 +1062,7 @@ export function App() {
             </button>
           </div>
 
-          <div className="mt-2.5 flex items-center justify-center gap-5 sm:gap-6 text-[11px] sm:text-xs font-semibold text-cyan-50/95 drop-shadow-[0_1px_6px_rgba(2,20,28,0.9)]">
+          <div className="mt-2.5 flex items-center justify-center gap-3.5 sm:gap-5 text-[11px] sm:text-xs font-semibold text-cyan-50/95 drop-shadow-[0_1px_6px_rgba(2,20,28,0.9)]">
             <button
               onClick={() => {
                 sound.click();
@@ -856,6 +1084,16 @@ export function App() {
             <button
               onClick={() => {
                 sound.click();
+                setStoreOpen(true);
+              }}
+              className="inline-flex items-center gap-1 min-h-[30px] hover:text-emerald-300 transition cursor-pointer whitespace-nowrap"
+            >
+              <ShoppingBag className="w-3.5 h-3.5 text-emerald-300" />
+              Store
+            </button>
+            <button
+              onClick={() => {
+                sound.click();
                 setScreen('MULTIPLAYER');
               }}
               className="inline-flex items-center gap-1 min-h-[30px] hover:text-cyan-300 transition cursor-pointer whitespace-nowrap"
@@ -869,6 +1107,18 @@ export function App() {
 
       {/* Bottom lagoon showcase & home-indicator lift on portrait phones */}
       <div className="title-bottom-spacer pb-safe" aria-hidden="true" />
+
+      <ItemStoreModal
+        open={storeOpen}
+        save={save}
+        activeBiome={activeLevel.biome}
+        onClose={() => setStoreOpen(false)}
+        onUnlockSlot={handleUnlockSlot}
+        onUnlockTool={handleUnlockTool}
+        onBuyToolPack={handleBuyToolPack}
+        onToggleAutoBiome={handleToggleAutoBiome}
+        onToggleEquipTool={handleToggleEquipTool}
+      />
 
       <OfflineIndicator />
     </div>
