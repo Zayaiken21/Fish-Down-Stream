@@ -3,12 +3,15 @@ import {
   ArrowUpFromLine,
   Bomb,
   CircleDot,
+  Disc,
   Fan,
   Grid2x2,
+  Lamp,
   Magnet,
   Orbit,
   Snowflake,
   Sparkles,
+  Spline,
   Sprout,
   Sun,
 } from 'lucide-react';
@@ -41,5 +44,11 @@ export const ToolIcon: React.FC<{ tool: ToolId; className?: string }> = ({
       return <ArrowUpFromLine className={className} />;
     case 'prism':
       return <Sun className={className} />;
+    case 'sponge':
+      return <Disc className={className} />;
+    case 'lantern':
+      return <Lamp className={className} />;
+    case 'bridge':
+      return <Spline className={className} />;
   }
 };

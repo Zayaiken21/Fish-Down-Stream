@@ -22,6 +22,10 @@ import biomeSakuraImg from './assets/images/biome_sakura_sky_1798344131210.jpg';
 import biomeAuroraImg from './assets/images/biome_aurora_sky_1798344131530.jpg';
 import biomeMeadowImg from './assets/images/biome_meadow_sky_1798344131888.jpg';
 import biomePearlImg from './assets/images/biome_pearl_sky_1798344132361.jpg';
+import biomeCenoteImg from './assets/images/biome_cenote_sky_1798381049048.jpg';
+import biomeAbyssalCanyonImg from './assets/images/biome_abyssal_canyon_sky_1798381049951.jpg';
+import biomeAmberGrottoImg from './assets/images/biome_amber_grotto_sky_1798381049630.jpg';
+import biomeOpalTrenchImg from './assets/images/biome_opal_trench_sky_1798381050254.jpg';
 import { GameView, type MultiplayerGameSession } from './components/GameView';
 import { ItemStoreModal } from './components/ItemStoreModal';
 import { MultiplayerView } from './components/MultiplayerView';
@@ -74,7 +78,7 @@ export function App() {
   const [mode, setMode] = useState<GameMode>('adventure');
   const [activeRoundId, setActiveRoundId] = useState<number>(1);
   const [survivalWave, setSurvivalWave] = useState<number>(1);
-  const [levelPack, setLevelPack] = useState<'classic' | 'pro' | 'bloom'>('classic');
+  const [levelPack, setLevelPack] = useState<'classic' | 'pro' | 'bloom' | 'caves'>('classic');
   const [storeOpen, setStoreOpen] = useState(false);
 
   // Instant login-free Global P2P Multiplayer State
@@ -94,6 +98,7 @@ export function App() {
   const incomingCmdQueueRef = useRef<Array<{ cmd: PlayerCommand; color: string }>>([]);
   const incomingBuyQueueRef = useRef<Array<{ tool: ToolId; qty: number; buyerName: string }>>([]);
   const incomingHostSyncRef = useRef<TeamHostSyncState | null>(null);
+  const incomingStartRushRef = useRef<boolean>(false);
   const lobbyPlayersRef = useRef<LobbyPlayerDoc[]>([]);
   lobbyPlayersRef.current = lobbyPlayers;
   const coinsRef = useRef<number>(save.coins);
@@ -502,6 +507,9 @@ export function App() {
         onHostSync: (state) => {
           incomingHostSyncRef.current = state;
         },
+        onStartRush: () => {
+          incomingStartRushRef.current = true;
+        },
         onVersusStat: (stat) => {
           setVersusStats((prev) => ({ ...prev, [stat.uid]: stat }));
         },
@@ -510,6 +518,7 @@ export function App() {
           incomingCmdQueueRef.current = [];
           incomingBuyQueueRef.current = [];
           incomingHostSyncRef.current = null;
+          incomingStartRushRef.current = false;
           setMode('adventure');
           setActiveRoundId(roundId);
           setInMultiplayerMatch(true);
@@ -539,6 +548,7 @@ export function App() {
       incomingCmdQueueRef.current = [];
       incomingBuyQueueRef.current = [];
       incomingHostSyncRef.current = null;
+      incomingStartRushRef.current = false;
       meshRef.current?.broadcastGame({
         type: 'match-start',
         roundId,
@@ -601,6 +611,7 @@ export function App() {
       incomingCmdQueueRef,
       incomingBuyQueueRef,
       incomingHostSyncRef,
+      incomingStartRushRef,
       mesh: meshRef.current,
       onReturnToLobby: handleReturnToLobby,
       onHostNextRound: handleHostNextRound,
@@ -729,8 +740,25 @@ export function App() {
       { id: 'meadow', title: 'Sky Meadow', range: 'R29–31', img: biomeMeadowImg },
       { id: 'pearl', title: 'Pearl Grotto', range: 'R32–34', img: biomePearlImg },
     ];
+    const cavesBiomes: Array<{
+      id: 'cenote' | 'abyssal_canyon' | 'amber_grotto' | 'opal_trench';
+      title: string;
+      range: string;
+      img: string;
+    }> = [
+      { id: 'cenote', title: 'Crystal Cenote', range: 'R35–37', img: biomeCenoteImg },
+      { id: 'abyssal_canyon', title: 'Cobalt Canyon', range: 'R38–40', img: biomeAbyssalCanyonImg },
+      { id: 'amber_grotto', title: 'Honeycomb Grotto', range: 'R41–43', img: biomeAmberGrottoImg },
+      { id: 'opal_trench', title: 'Opal Sea Caves', range: 'R44–46', img: biomeOpalTrenchImg },
+    ];
     const biomes =
-      levelPack === 'classic' ? classicBiomes : levelPack === 'pro' ? proBiomes : bloomBiomes;
+      levelPack === 'classic'
+        ? classicBiomes
+        : levelPack === 'pro'
+          ? proBiomes
+          : levelPack === 'bloom'
+            ? bloomBiomes
+            : cavesBiomes;
 
     return (
       <div className="app-viewport bg-[#052930] text-white select-none">
@@ -790,10 +818,10 @@ export function App() {
           </div>
         </header>
 
-        {/* All 34 rounds across Classic (1-10), Pro (11-22) & Sky & Bloom (23-34) */}
+        {/* All 46 rounds across Classic (1-10), Pro (11-22), Bloom (23-34) & Caves (35-46) */}
         <main className="flex-1 min-h-0 max-w-6xl w-full mx-auto px-2.5 sm:px-4 py-1.5 sm:py-2 pb-safe pl-safe pr-safe flex flex-col gap-1.5 overflow-y-auto">
           <div className="shrink-0 flex flex-col sm:flex-row gap-1.5">
-            <div className="flex-1 grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#041f27]/90 border border-cyan-300/18">
+            <div className="flex-1 grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#041f27]/90 border border-cyan-300/18">
               <button
                 onClick={() => {
                   sound.click();
@@ -805,7 +833,7 @@ export function App() {
                     : 'text-cyan-100/80 hover:text-white'
                 }`}
               >
-                Classic (1–10)
+                Classic
               </button>
               <button
                 onClick={() => {
@@ -818,7 +846,7 @@ export function App() {
                     : 'text-cyan-100/80 hover:text-white'
                 }`}
               >
-                Pro (11–22)
+                Pro
               </button>
               <button
                 onClick={() => {
@@ -831,7 +859,20 @@ export function App() {
                     : 'text-cyan-100/80 hover:text-white'
                 }`}
               >
-                Bloom (23–34)
+                Bloom
+              </button>
+              <button
+                onClick={() => {
+                  sound.click();
+                  setLevelPack('caves');
+                }}
+                className={`min-h-[30px] sm:min-h-[32px] rounded-lg text-[10px] sm:text-xs font-display font-bold transition cursor-pointer whitespace-nowrap ${
+                  levelPack === 'caves'
+                    ? 'bg-gradient-to-r from-teal-300 via-indigo-300 to-fuchsia-300 text-[#04242b] shadow'
+                    : 'text-cyan-100/80 hover:text-white'
+                }`}
+              >
+                Caves (35–46)
               </button>
             </div>
 
@@ -1017,7 +1058,7 @@ export function App() {
             Fish Down Stream
           </h1>
           <p className="title-dock-sub mt-1 text-[11px] sm:text-xs font-semibold text-cyan-100/95 drop-shadow-[0_2px_6px_rgba(2,20,28,0.85)]">
-            {LEVELS.length} Handcrafted Rounds · 10 Beautiful Worlds
+            {LEVELS.length} Handcrafted Rounds · 14 Beautiful Worlds
           </p>
 
           {/* Challenge Mode Toggle */}

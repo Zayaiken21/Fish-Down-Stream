@@ -8,7 +8,11 @@ export type BiomeId =
   | 'sakura'
   | 'aurora'
   | 'meadow'
-  | 'pearl';
+  | 'pearl'
+  | 'cenote'
+  | 'abyssal_canyon'
+  | 'amber_grotto'
+  | 'opal_trench';
 
 export type DifficultyMode = 'normal' | 'hard' | 'extreme';
 
@@ -74,7 +78,10 @@ export type ToolId =
   | 'bubble'
   | 'magnet'
   | 'geyser'
-  | 'prism';
+  | 'prism'
+  | 'sponge'
+  | 'lantern'
+  | 'bridge';
 
 export const TOOL_META: Record<
   ToolId,
@@ -235,6 +242,45 @@ export const TOOL_META: Record<
     draggable: false,
     biomeHint: 'Aurora & Sakura',
   },
+  sponge: {
+    name: 'Reef Sponge',
+    shortDesc: 'Bouncy golden pad launches fish over caves',
+    coinCost: 22,
+    unlockCost: 75,
+    packQty: 2,
+    packCost: 42,
+    hotkey: '=',
+    accent: '#fbbf24',
+    radius: 42,
+    draggable: false,
+    biomeHint: 'Cenote & Canyon',
+  },
+  lantern: {
+    name: 'Sea Lantern',
+    shortDesc: 'Warm glow calms cave critters & boosts speed',
+    coinCost: 25,
+    unlockCost: 95,
+    packQty: 2,
+    packCost: 48,
+    hotkey: '[',
+    accent: '#fde68a',
+    radius: 120,
+    draggable: false,
+    biomeHint: 'Grotto & Opal',
+  },
+  bridge: {
+    name: 'Crystal Slide',
+    shortDesc: 'Draw a slick prism chute across canyon gaps',
+    coinCost: 26,
+    unlockCost: 120,
+    packQty: 2,
+    packCost: 50,
+    hotkey: ']',
+    accent: '#67e8f9',
+    radius: 18,
+    draggable: true,
+    biomeHint: 'Cobalt & Opal',
+  },
 };
 
 export const TOOL_ORDER: ToolId[] = [
@@ -249,6 +295,9 @@ export const TOOL_ORDER: ToolId[] = [
   'magnet',
   'geyser',
   'prism',
+  'sponge',
+  'lantern',
+  'bridge',
 ];
 
 export const DEFAULT_UNLOCKED_TOOLS: ToolId[] = [
@@ -273,6 +322,10 @@ export const BIOME_LOADOUTS: Record<BiomeId, ToolId[]> = {
   aurora: ['prism', 'freeze', 'vortex', 'bubble', 'geyser', 'harpoon'],
   meadow: ['geyser', 'fan', 'net', 'plant', 'magnet', 'bomb'],
   pearl: ['magnet', 'bubble', 'vortex', 'prism', 'freeze', 'net'],
+  cenote: ['sponge', 'lantern', 'bridge', 'bomb', 'bubble', 'harpoon'],
+  abyssal_canyon: ['bridge', 'geyser', 'sponge', 'harpoon', 'vortex', 'magnet'],
+  amber_grotto: ['lantern', 'sponge', 'freeze', 'prism', 'bomb', 'net'],
+  opal_trench: ['lantern', 'bridge', 'prism', 'bubble', 'magnet', 'harpoon'],
 };
 
 export const SLOT_UNLOCK_COSTS: Record<number, number> = {
@@ -294,6 +347,7 @@ export const MAT_DIRT = 2; // Destructible earth / sandstone / snowpack
 export const MAT_PLANT = 3; // Player-sprouted living barrier (destructible)
 export const MAT_ICE = 4; // Frozen water / ice block (destructible)
 export const MAT_GATE = 5; // Switch-controlled solid barrier
+export const MAT_CRYSTAL = 6; // Iridescent cave crystal wall (indestructible)
 
 export interface WaterDrop {
   x: number;
@@ -342,7 +396,7 @@ export interface SafeZoneDef {
 
 export interface HazardDef {
   id: string;
-  type: 'shark' | 'piranha' | 'seagull' | 'bug' | 'crab';
+  type: 'shark' | 'piranha' | 'seagull' | 'bug' | 'crab' | 'urchin' | 'jelly' | 'eel';
   x: number;
   y: number;
   minX: number;
@@ -482,6 +536,57 @@ export interface PlacedGeyser {
   life: number;
 }
 
+export interface PlacedSponge {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  squish: number;
+  life: number;
+}
+
+export interface PlacedLantern {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  phase: number;
+  life: number;
+}
+
+export interface PlacedBridge {
+  id: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  shimmer: number;
+}
+
+export interface BumperDef {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  power?: number;
+  color?: string;
+}
+
+export interface ActiveBumper extends BumperDef {
+  pulse: number;
+  openPhase: number;
+}
+
+export interface EddyDef {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  strength: number; // positive = clockwise swirl, negative = counter
+  ejectX?: number;
+  ejectY?: number;
+}
+
 export interface Projectile {
   id: number;
   type: 'bomb' | 'harpoon' | 'freeze';
@@ -515,20 +620,20 @@ export type TerrainShape =
       y: number;
       w: number;
       h: number;
-      mat: typeof MAT_ROCK | typeof MAT_DIRT | typeof MAT_ICE;
+      mat: typeof MAT_ROCK | typeof MAT_DIRT | typeof MAT_ICE | typeof MAT_CRYSTAL;
       rounded?: boolean;
     }
   | {
       kind: 'poly';
       points: Array<[number, number]>;
-      mat: typeof MAT_ROCK | typeof MAT_DIRT | typeof MAT_ICE;
+      mat: typeof MAT_ROCK | typeof MAT_DIRT | typeof MAT_ICE | typeof MAT_CRYSTAL;
     }
   | {
       kind: 'circle';
       cx: number;
       cy: number;
       r: number;
-      mat: typeof MAT_EMPTY | typeof MAT_ROCK | typeof MAT_DIRT | typeof MAT_ICE;
+      mat: typeof MAT_EMPTY | typeof MAT_ROCK | typeof MAT_DIRT | typeof MAT_ICE | typeof MAT_CRYSTAL;
     }
   | {
       kind: 'capsule';
@@ -537,7 +642,7 @@ export type TerrainShape =
       x2: number;
       y2: number;
       r: number;
-      mat: typeof MAT_EMPTY | typeof MAT_ROCK | typeof MAT_DIRT | typeof MAT_ICE;
+      mat: typeof MAT_EMPTY | typeof MAT_ROCK | typeof MAT_DIRT | typeof MAT_ICE | typeof MAT_CRYSTAL;
     };
 
 export interface CurrentDef {
@@ -597,6 +702,8 @@ export interface LevelDef {
   currents?: CurrentDef[];
   teleporters?: TeleporterDef[];
   lavaPools?: LavaPoolDef[];
+  bumpers?: BumperDef[];
+  eddies?: EddyDef[];
   tools: Partial<Record<ToolId, number>>;
 }
 
@@ -627,6 +734,8 @@ export interface HudSnapshot {
   stars: number;
   hint: string;
   showHint: boolean;
+  previewRemaining: number;
+  rushStarted: boolean;
   survivalWave: number;
   waterCount: number;
 }
@@ -759,5 +868,6 @@ export interface TeamHostSyncState {
   outcome: 'playing' | 'won' | 'lost';
   stars: number;
   elapsed: number;
+  rushStarted?: boolean;
 }
 

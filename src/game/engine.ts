@@ -8,12 +8,17 @@ import biomeSakura from '../assets/images/biome_sakura_sky_1798344131210.jpg';
 import biomeAurora from '../assets/images/biome_aurora_sky_1798344131530.jpg';
 import biomeMeadow from '../assets/images/biome_meadow_sky_1798344131888.jpg';
 import biomePearl from '../assets/images/biome_pearl_sky_1798344132361.jpg';
+import biomeCenote from '../assets/images/biome_cenote_sky_1798381049048.jpg';
+import biomeAbyssalCanyon from '../assets/images/biome_abyssal_canyon_sky_1798381049951.jpg';
+import biomeAmberGrotto from '../assets/images/biome_amber_grotto_sky_1798381049630.jpg';
+import biomeOpalTrench from '../assets/images/biome_opal_trench_sky_1798381050254.jpg';
 import { sound } from './audio';
 import { WORLD_H, WORLD_W } from './levels';
 import {
   BIOME_LOADOUTS,
   DIFFICULTY_META,
   getEscalatingToolCost,
+  MAT_CRYSTAL,
   MAT_DIRT,
   MAT_EMPTY,
   MAT_GATE,
@@ -23,6 +28,7 @@ import {
   TOOL_META,
   TOOL_ORDER,
   type ActiveBoulder,
+  type ActiveBumper,
   type ActiveCloud,
   type ActiveCoin,
   type ActiveHazard,
@@ -31,16 +37,20 @@ import {
   type BiomeId,
   type CurrentDef,
   type DifficultyMode,
+  type EddyDef,
   type Fish,
   type FishSpecies,
   type GameMode,
   type HudSnapshot,
   type LevelDef,
   type Particle,
+  type PlacedBridge,
   type PlacedFan,
   type PlacedGeyser,
+  type PlacedLantern,
   type PlacedMagnet,
   type PlacedNet,
+  type PlacedSponge,
   type PlacedVortex,
   type PlayerCommand,
   type Projectile,
@@ -186,6 +196,46 @@ const BIOME_PALETTE: Record<
     waterCore: 'rgba(144, 250, 255, 0.94)',
     waterEdge: 'rgba(253, 224, 71, 0.42)',
   },
+  cenote: {
+    rockBase: [112, 118, 98],
+    rockShade: [56, 68, 56],
+    dirtBase: [168, 152, 112],
+    dirtTop: [96, 206, 138],
+    oceanTop: 'rgba(20, 214, 198, 0.78)',
+    oceanBottom: 'rgba(6, 76, 94, 0.96)',
+    waterCore: 'rgba(94, 248, 232, 0.94)',
+    waterEdge: 'rgba(45, 212, 191, 0.48)',
+  },
+  abyssal_canyon: {
+    rockBase: [68, 86, 116],
+    rockShade: [32, 46, 72],
+    dirtBase: [148, 126, 108],
+    dirtTop: [198, 178, 146],
+    oceanTop: 'rgba(28, 148, 216, 0.8)',
+    oceanBottom: 'rgba(8, 38, 82, 0.96)',
+    waterCore: 'rgba(96, 214, 255, 0.94)',
+    waterEdge: 'rgba(56, 189, 248, 0.48)',
+  },
+  amber_grotto: {
+    rockBase: [138, 98, 56],
+    rockShade: [84, 54, 30],
+    dirtBase: [212, 158, 76],
+    dirtTop: [254, 216, 112],
+    oceanTop: 'rgba(34, 188, 196, 0.78)',
+    oceanBottom: 'rgba(14, 72, 92, 0.95)',
+    waterCore: 'rgba(125, 242, 248, 0.92)',
+    waterEdge: 'rgba(251, 191, 36, 0.48)',
+  },
+  opal_trench: {
+    rockBase: [112, 102, 148],
+    rockShade: [62, 54, 96],
+    dirtBase: [178, 166, 216],
+    dirtTop: [232, 224, 255],
+    oceanTop: 'rgba(84, 206, 242, 0.78)',
+    oceanBottom: 'rgba(28, 58, 122, 0.96)',
+    waterCore: 'rgba(176, 246, 255, 0.95)',
+    waterEdge: 'rgba(216, 180, 254, 0.5)',
+  },
 };
 
 export interface PointerAimState {
@@ -233,6 +283,11 @@ export class DownstreamEngine {
   private nets: PlacedNet[] = [];
   private magnets: PlacedMagnet[] = [];
   private placedGeysers: PlacedGeyser[] = [];
+  private sponges: PlacedSponge[] = [];
+  private lanterns: PlacedLantern[] = [];
+  private bridges: PlacedBridge[] = [];
+  private bumpers: ActiveBumper[] = [];
+  private eddies: EddyDef[] = [];
   private projectiles: Projectile[] = [];
   private particles: Particle[] = [];
 
@@ -248,6 +303,9 @@ export class DownstreamEngine {
     magnet: 0,
     geyser: 0,
     prism: 0,
+    sponge: 0,
+    lantern: 0,
+    bridge: 0,
   };
   private toolBuyCounts: Record<ToolId, number> = {
     bomb: 0,
@@ -261,6 +319,9 @@ export class DownstreamEngine {
     magnet: 0,
     geyser: 0,
     prism: 0,
+    sponge: 0,
+    lantern: 0,
+    bridge: 0,
   };
   private visibleTools: ToolId[] = ['bomb', 'plant', 'harpoon'];
   private selectedTool: ToolId = 'bomb';
@@ -285,6 +346,9 @@ export class DownstreamEngine {
   private shakeIntensity = 0;
   private hitstop = 0;
   private showHint = true;
+  private previewRemaining = 10;
+  private rushStarted = false;
+  private visualTime = 0;
 
   private spawnedFish = 0;
   private savedFish = 0;
@@ -304,6 +368,7 @@ export class DownstreamEngine {
   private onLocalCommand?: (cmd: PlayerCommand) => void;
   private onLocalBuyTool?: (tool: ToolId, qty: number) => void;
   private onLocalCursor?: (x: number, y: number, tool: ToolId, active: boolean) => void;
+  private onLocalStartRush?: () => void;
   private recentLocalBuys = new Map<ToolId, { qty: number; expiresAt: number }>();
   private localPlayerId = 'local-player';
   private localPlayerColor = '#f97316';
@@ -323,6 +388,10 @@ export class DownstreamEngine {
     aurora: biomeAurora,
     meadow: biomeMeadow,
     pearl: biomePearl,
+    cenote: biomeCenote,
+    abyssal_canyon: biomeAbyssalCanyon,
+    amber_grotto: biomeAmberGrotto,
+    opal_trench: biomeOpalTrench,
   };
 
   private terrainDirty = true;
@@ -336,6 +405,7 @@ export class DownstreamEngine {
       onLocalCommand?: (cmd: PlayerCommand) => void;
       onLocalBuyTool?: (tool: ToolId, qty: number) => void;
       onLocalCursor?: (x: number, y: number, tool: ToolId, active: boolean) => void;
+      onLocalStartRush?: () => void;
       localPlayerId?: string;
       localPlayerColor?: string;
     }
@@ -364,6 +434,7 @@ export class DownstreamEngine {
     this.onLocalCommand = callbacks.onLocalCommand;
     this.onLocalBuyTool = callbacks.onLocalBuyTool;
     this.onLocalCursor = callbacks.onLocalCursor;
+    this.onLocalStartRush = callbacks.onLocalStartRush;
     if (callbacks.localPlayerId) this.localPlayerId = callbacks.localPlayerId;
     if (callbacks.localPlayerColor) this.localPlayerColor = callbacks.localPlayerColor;
 
@@ -395,11 +466,15 @@ export class DownstreamEngine {
       outcome: this.outcome,
       stars,
       elapsed: this.elapsed,
+      rushStarted: this.rushStarted,
     };
   }
 
   public applyTeamHostSync(sync: TeamHostSyncState) {
     if (!this.level) return;
+    if (sync.rushStarted && !this.rushStarted) {
+      this.startRush(true);
+    }
     // Keep non-host teammate HUD, tool supply & final outcome locked to Host —
     // while preserving any tools this guest just purchased so host-sync never wipes them!
     const now = performance.now();
@@ -451,10 +526,19 @@ export class DownstreamEngine {
       this.lastFrame = now;
 
       if (!this.paused) {
-        const aimSlow = this.aim.active && this.aim.isTouch && this.outcome === 'playing' ? 0.45 : 1;
-        const simSteps = this.speed === 2 ? 2 : 1;
-        for (let s = 0; s < simSteps; s++) {
-          this.step(rawDt * aimSlow);
+        this.visualTime += rawDt;
+        if (!this.rushStarted && this.outcome === 'playing') {
+          this.previewRemaining = Math.max(0, this.previewRemaining - rawDt);
+          this.animatePreview(rawDt);
+          if (this.previewRemaining <= 0) {
+            this.startRush(false);
+          }
+        } else {
+          const aimSlow = this.aim.active && this.aim.isTouch && this.outcome === 'playing' ? 0.45 : 1;
+          const simSteps = this.speed === 2 ? 2 : 1;
+          for (let s = 0; s < simSteps; s++) {
+            this.step(rawDt * aimSlow);
+          }
         }
       }
 
@@ -509,12 +593,18 @@ export class DownstreamEngine {
     this.nets = [];
     this.magnets = [];
     this.placedGeysers = [];
+    this.sponges = [];
+    this.lanterns = [];
+    this.bridges = [];
     this.projectiles = [];
     this.particles = [];
 
     this.nextId = 1;
     this.tick = 0;
     this.elapsed = 0;
+    this.visualTime = 0;
+    this.previewRemaining = 10;
+    this.rushStarted = false;
     this.outcome = 'playing';
     this.outcomeDelay = 0;
     this.quotaMetTimer = 0;
@@ -532,13 +622,21 @@ export class DownstreamEngine {
     this.combo = 0;
     this.comboTimer = 0;
 
-    // Resolve curated visible loadout (limited uncluttered slots on each map; Free Play shows all 11!)
+    // Guarantee every map's own designed tools are ALWAYS available & visible (100% beatable!),
+    // while layering in player-equipped extra loadout slots on top.
     if (mode === 'freeplay') {
       this.visibleTools = [...TOOL_ORDER];
-    } else if (opts?.loadoutTools && opts.loadoutTools.length > 0) {
-      this.visibleTools = opts.loadoutTools.slice(0, 6);
     } else {
-      this.visibleTools = BIOME_LOADOUTS[level.biome].slice(0, 3);
+      const mapTools = TOOL_ORDER.filter((t) => (level.tools[t] ?? 0) > 0);
+      const extras =
+        opts?.loadoutTools && opts.loadoutTools.length > 0
+          ? opts.loadoutTools
+          : BIOME_LOADOUTS[level.biome].slice(0, 3);
+      const merged: ToolId[] = [...mapTools];
+      for (const extra of extras) {
+        if (!merged.includes(extra)) merged.push(extra);
+      }
+      this.visibleTools = merged.length > 0 ? merged : [...BIOME_LOADOUTS[level.biome].slice(0, 3)];
     }
 
     // Reset tools & per-map escalating purchase counts
@@ -550,8 +648,8 @@ export class DownstreamEngine {
         const baseQty = level.tools[id] ?? 0;
         const reserveQty = opts?.reserveTools?.[id] ?? 0;
         const inLoadout = this.visibleTools.includes(id);
-        // Ensure equipped loadout tools always get at least 2 charges on the map
-        this.tools[id] = inLoadout ? Math.max(2, baseQty) + reserveQty : baseQty;
+        // Never reduce a map's designed count; give equipped extra tools at least 2 charges
+        this.tools[id] = baseQty > 0 ? baseQty + reserveQty : inLoadout ? 2 + reserveQty : 0;
       }
     }
     const firstAvailable =
@@ -620,6 +718,12 @@ export class DownstreamEngine {
       frozen: false,
       phase: idx * 1.1,
     }));
+    this.bumpers = (level.bumpers ?? []).map((b, idx) => ({
+      ...b,
+      pulse: 0,
+      openPhase: idx * 1.35,
+    }));
+    this.eddies = (level.eddies ?? []).map((e) => ({ ...e }));
     this.tpCooldown.clear();
     this.recentLocalBuys.clear();
 
@@ -744,10 +848,50 @@ export class DownstreamEngine {
     this.emitHud();
   }
 
+  public startRush(fromRemote = false) {
+    if (this.rushStarted || this.outcome !== 'playing') return;
+    this.rushStarted = true;
+    this.previewRemaining = 0;
+    this.showHint = true;
+    sound.unlock();
+    sound.bubblePop();
+    for (const sp of this.spawners) {
+      this.spawnBurst(sp.x, sp.y, '#a5f3fc', 14, 'bubble');
+    }
+    this.addFloatingText(WORLD_W / 2, 130, 'BUBBLE RUSH!', '#67e8f9');
+    if (!fromRemote) {
+      this.onLocalStartRush?.();
+    }
+    this.emitHud();
+  }
+
+  private animatePreview(dt: number) {
+    for (const sp of this.spawners) {
+      sp.bubblePulse += dt * 4.2;
+    }
+    for (const coin of this.coins) {
+      if (!coin.collected) coin.phase += dt * 3.8;
+    }
+    for (const c of this.clouds) {
+      c.phase += dt * 2.0;
+    }
+    for (const lp of this.lavaPools) {
+      lp.phase += dt * 2.4;
+    }
+    for (const b of this.bumpers) {
+      b.openPhase += dt * 2.8;
+      if (b.pulse > 0) b.pulse = Math.max(0, b.pulse - dt * 4);
+    }
+    for (const h of this.hazards) {
+      if (h.alive) h.phase += dt * 3.2;
+    }
+  }
+
   // Unified pointer input from Canvas (in world coords 0..1000, 0..620)
   onPointerDown(wx: number, wy: number, isTouch: boolean) {
     sound.unlock();
     if (this.paused || this.outcome !== 'playing') return;
+    if (!this.rushStarted) return;
     if (this.tools[this.selectedTool] <= 0 && this.mode !== 'freeplay') {
       return;
     }
@@ -1131,6 +1275,68 @@ export class DownstreamEngine {
         });
         this.spawnBurst(x1, y1, '#fef08a', 18, 'spark');
         this.addFloatingText(x1, y1 - 24, 'SUN PRISM!', '#fde047');
+        sound.freeze();
+        break;
+      }
+      case 'sponge': {
+        this.sponges.push({
+          id: this.nextId++,
+          x: x1,
+          y: y1,
+          radius: TOOL_META.sponge.radius,
+          squish: 0.65,
+          life: 24,
+        });
+        if (this.sponges.length > 4) this.sponges.shift();
+        this.spawnBurst(x1, y1, '#fde047', 10, 'bubble');
+        this.addFloatingText(x1, y1 - 20, 'BOUNCE PAD!', '#fbbf24');
+        sound.net();
+        break;
+      }
+      case 'lantern': {
+        this.lanterns.push({
+          id: this.nextId++,
+          x: x1,
+          y: y1,
+          radius: TOOL_META.lantern.radius,
+          phase: 0,
+          life: 16,
+        });
+        if (this.lanterns.length > 3) this.lanterns.shift();
+        this.spawnBurst(x1, y1, '#fef08a', 14, 'spark');
+        this.addFloatingText(x1, y1 - 22, 'GLOW ON!', '#fde68a');
+        sound.switchOn();
+        break;
+      }
+      case 'bridge': {
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const len = Math.hypot(dx, dy);
+        if (len < 30) {
+          this.bridges.push({
+            id: this.nextId++,
+            x1: x1 - 78,
+            y1: y1 - 12,
+            x2: x1 + 78,
+            y2: y1 + 14,
+            shimmer: 0,
+          });
+        } else {
+          const clamped = Math.min(220, len);
+          const nx = dx / len;
+          const ny = dy / len;
+          this.bridges.push({
+            id: this.nextId++,
+            x1,
+            y1,
+            x2: x1 + nx * clamped,
+            y2: y1 + ny * clamped,
+            shimmer: 0,
+          });
+        }
+        if (this.bridges.length > 4) this.bridges.shift();
+        this.spawnBurst(x1, y1, '#67e8f9', 8, 'spark');
+        this.addFloatingText(x1, y1 - 18, 'SLIDE READY!', '#67e8f9');
         sound.freeze();
         break;
       }
@@ -1625,6 +1831,41 @@ export class DownstreamEngine {
           kind: 'bubble',
         });
       }
+    }
+
+    for (let i = this.sponges.length - 1; i >= 0; i--) {
+      const s = this.sponges[i];
+      s.life -= dt;
+      if (s.squish > 0) s.squish = Math.max(0, s.squish - dt * 4.5);
+      if (s.life <= 0) this.sponges.splice(i, 1);
+    }
+
+    for (let i = this.lanterns.length - 1; i >= 0; i--) {
+      const l = this.lanterns[i];
+      l.phase += dt * 3.6;
+      l.life -= dt;
+      // Gently calm cave critters & disperse nearby storm clouds inside glow radius
+      for (const h of this.hazards) {
+        if (!h.alive) continue;
+        if (Math.hypot(h.x - l.x, h.y - l.y) <= l.radius) {
+          h.stunTimer = Math.max(h.stunTimer, 0.35);
+        }
+      }
+      for (const c of this.clouds) {
+        if (c.hp > 0 && Math.hypot(c.x - l.x, c.y - l.y) <= l.radius + c.radius * 0.4) {
+          c.hp -= dt * 0.85;
+        }
+      }
+      if (l.life <= 0) this.lanterns.splice(i, 1);
+    }
+
+    for (const br of this.bridges) {
+      br.shimmer += dt * 3.8;
+    }
+
+    for (const b of this.bumpers) {
+      b.openPhase += dt * 3.1;
+      if (b.pulse > 0) b.pulse = Math.max(0, b.pulse - dt * 4.2);
     }
   }
 
@@ -2136,6 +2377,100 @@ export class DownstreamEngine {
         }
       }
 
+      // Bouncy Reef Sponges launch fish safely upward over cave ledges!
+      for (const sp of this.sponges) {
+        const dx = f.x - sp.x;
+        const dy = f.y - sp.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < sp.radius + f.size * 0.8) {
+          f.vy = -420;
+          f.vx += Math.max(-140, Math.min(140, dx * 3.1));
+          f.y = sp.y - sp.radius - f.size * 0.45;
+          f.dryTime = 0;
+          f.airTime = 0;
+          sp.squish = 1;
+          this.spawnBurst(f.x, sp.y - sp.radius * 0.4, '#fde047', 6, 'bubble');
+          sound.bubblePop();
+        }
+      }
+
+      // Sea Lanterns soothe dry timers & give a cheerful speed shimmer
+      for (const l of this.lanterns) {
+        if (Math.hypot(f.x - l.x, f.y - l.y) < l.radius) {
+          f.dryTime = Math.max(0, f.dryTime - dt * 3.2);
+          f.vx += (f.facing || 1) * 48 * dt;
+        }
+      }
+
+      // Crystal Slides provide a sleek, zero-friction downhill prism chute
+      for (const br of this.bridges) {
+        const closest = this.closestPointOnSegment(f.x, f.y, br.x1, br.y1, br.x2, br.y2);
+        const dx = f.x - closest.x;
+        const dy = f.y - closest.y;
+        const d = Math.hypot(dx, dy);
+        if (d < f.size + 9) {
+          const sx = br.x2 - br.x1;
+          const sy = br.y2 - br.y1;
+          const slen = Math.hypot(sx, sy) || 1;
+          const tx = sx / slen;
+          const ty = sy / slen;
+          const nx = -ty;
+          const ny = tx;
+          const sign = ny <= 0 ? 1 : -1;
+          const ux = nx * sign;
+          const uy = ny * sign;
+          f.x = closest.x + ux * (f.size + 9.2);
+          f.y = closest.y + uy * (f.size + 9.2);
+          const dirSign = ty >= -0.08 ? 1 : -1;
+          f.vx = f.vx * 0.55 + tx * dirSign * 225;
+          f.vy = Math.max(f.vy * 0.35, ty * dirSign * 195);
+          f.dryTime = Math.max(0, f.dryTime - dt * 2.5);
+          f.airTime = 0;
+        }
+      }
+
+      // Clam Bumpers pinball fish playfully across canyon gaps!
+      for (const b of this.bumpers) {
+        const dx = f.x - b.x;
+        const dy = f.y - b.y;
+        const d = Math.hypot(dx, dy);
+        if (d < b.radius + f.size + 2 && d > 0.1) {
+          const nx = dx / d;
+          const ny = dy / d;
+          const power = b.power ?? 330;
+          f.x = b.x + nx * (b.radius + f.size + 3);
+          f.y = b.y + ny * (b.radius + f.size + 3);
+          f.vx = nx * power;
+          f.vy = ny * power - 85;
+          f.dryTime = 0;
+          f.airTime = 0;
+          b.pulse = 1;
+          this.score += 15;
+          this.spawnBurst(f.x, f.y, b.color ?? '#fde68a', 6, 'spark');
+          sound.bubblePop();
+        }
+      }
+
+      // Cave Eddies swirl fish gracefully and gently slingshot toward exit vector
+      for (const ed of this.eddies) {
+        const dx = f.x - ed.x;
+        const dy = f.y - ed.y;
+        const d = Math.hypot(dx, dy);
+        if (d < ed.radius && d > 1) {
+          const dir = ed.strength >= 0 ? 1 : -1;
+          const pull = (1 - d / ed.radius) * Math.abs(ed.strength);
+          const tx = (-dy / d) * dir;
+          const ty = (dx / d) * dir;
+          f.vx += (tx * pull - (dx / d) * pull * 0.32) * dt;
+          f.vy += (ty * pull - (dy / d) * pull * 0.32) * dt;
+          if (ed.ejectX !== undefined || ed.ejectY !== undefined) {
+            f.vx += (ed.ejectX ?? 0) * dt * 0.8;
+            f.vy += (ed.ejectY ?? 0) * dt * 0.8;
+          }
+          f.dryTime = Math.max(0, f.dryTime - dt * 2.5);
+        }
+      }
+
       // Active warm amber hot springs bubble fish safely away unless cooled (or Pearl Shielded!)
       let hitWarmPool = false;
       for (const lp of this.lavaPools) {
@@ -2411,12 +2746,48 @@ export class DownstreamEngine {
           this.spawnBurst(h.x, h.y, '#a5f3fc', 3, 'bubble');
         }
         h.y += Math.sin(h.phase * 1.4) * 14 * dt;
+      } else if (h.type === 'urchin') {
+        // Rolls/hugs cave floor ledges smoothly like crabs
+        const wallAhead = this.isSolidAt(h.x + h.facing * 14, h.y - 6);
+        if (wallAhead) {
+          h.x = prevX;
+          h.vx = -h.vx;
+          h.facing = h.vx >= 0 ? 1 : -1;
+        } else {
+          let groundY = -1;
+          for (let dy = -16; dy <= 28; dy += 2) {
+            if (this.isSolidAt(h.x, h.y + dy)) {
+              groundY = h.y + dy;
+              break;
+            }
+          }
+          if (groundY !== -1) {
+            h.y += (groundY - 12 - h.y) * Math.min(1, dt * 12);
+          } else {
+            h.x = prevX;
+            h.vx = -h.vx;
+            h.facing = h.vx >= 0 ? 1 : -1;
+          }
+        }
+        h.groundAngle = (h.groundAngle ?? 0) + (h.vx / 22) * dt;
+      } else if (h.type === 'jelly') {
+        // Floats gracefully in a luminous sine wave inside caves
+        h.y += Math.sin(h.phase * 2.2) * 34 * dt;
+      } else if (h.type === 'eel') {
+        // Slithers horizontally through narrow crystal corridors
+        if (this.isSolidAt(h.x + h.facing * 20, h.y)) {
+          h.x = prevX;
+          h.vx = -h.vx;
+          h.facing = h.vx >= 0 ? 1 : -1;
+        }
+        h.y += Math.sin(h.phase * 2.6) * 16 * dt;
       } else if (h.type === 'seagull' || h.type === 'bug') {
         h.y += Math.sin(h.phase * 1.3) * 18 * dt;
       }
 
       // Playful bump/catch fish (Pearl Shielded fish bounce right off!)
-      const eatRadius = h.type === 'shark' ? 30 : h.type === 'crab' ? 22 : h.type === 'piranha' ? 21 : 22;
+      const eatRadius =
+        h.type === 'shark' ? 30 : h.type === 'crab' ? 22 : h.type === 'urchin' ? 22 : h.type === 'jelly' ? 24 : h.type === 'eel' ? 23 : h.type === 'piranha' ? 21 : 22;
       for (const f of this.fish) {
         if (!f.alive || f.saved) continue;
         if (Math.hypot(f.x - h.x, f.y - h.y) < eatRadius) {
@@ -2960,6 +3331,13 @@ export class DownstreamEngine {
           r = (rivet ? 254 : stripe ? 248 : 58) + light * 0.6;
           g = (rivet ? 240 : stripe ? 166 : 74) + light * 0.5;
           b = (rivet ? 138 : stripe ? 24 : 96) + light * 0.5;
+        } else if (mat === MAT_CRYSTAL) {
+          const prism = Math.sin(px * 0.14 + py * 0.19) * 32;
+          const glint = (px * 7 + py * 11) % 29 === 0 ? 46 : 0;
+          r = 128 + prism * 0.8 + glint + (nUp ? 64 : 0) + light * 0.5;
+          g = 198 + prism * 0.35 + glint + (nUp ? 42 : 0) + light * 0.6;
+          b = 248 - prism * 0.35 + glint;
+          alpha = 242;
         }
 
         data[p] = Math.max(0, Math.min(255, r));
@@ -3217,9 +3595,9 @@ export class DownstreamEngine {
     // 1. Background illustration with gentle cinematic breathing zoom
     const bg = this.bgImages[this.level.biome];
     if (bg && bg.complete && bg.naturalWidth > 0) {
-      const breathe = 1.03 + Math.sin(this.elapsed * 0.22) * 0.012;
-      const dx = Math.sin(this.elapsed * 0.19) * 8;
-      const dy = Math.cos(this.elapsed * 0.15) * 4;
+      const breathe = 1.03 + Math.sin(this.visualTime * 0.22) * 0.012;
+      const dx = Math.sin(this.visualTime * 0.19) * 8;
+      const dy = Math.cos(this.visualTime * 0.15) * 4;
       ctx.drawImage(
         bg,
         -(WORLD_W * (breathe - 1)) / 2 + dx,
@@ -3244,7 +3622,15 @@ export class DownstreamEngine {
                       ? 'rgba(74, 222, 128, 0.05)'
                       : this.level.biome === 'pearl'
                         ? 'rgba(253, 224, 71, 0.05)'
-                        : 'rgba(56, 189, 248, 0.06)';
+                        : this.level.biome === 'cenote'
+                          ? 'rgba(20, 184, 166, 0.07)'
+                          : this.level.biome === 'abyssal_canyon'
+                            ? 'rgba(30, 64, 175, 0.08)'
+                            : this.level.biome === 'amber_grotto'
+                              ? 'rgba(245, 158, 11, 0.07)'
+                              : this.level.biome === 'opal_trench'
+                                ? 'rgba(192, 132, 252, 0.07)'
+                                : 'rgba(56, 189, 248, 0.06)';
       ctx.fillRect(0, 0, WORLD_W, WORLD_H);
     } else {
       const grad = ctx.createLinearGradient(0, 0, 0, WORLD_H);
@@ -3254,11 +3640,12 @@ export class DownstreamEngine {
       ctx.fillRect(0, 0, WORLD_W, WORLD_H);
     }
 
-    // 1b. Living animated atmosphere (god-rays, aurora curtains, volcano embers, jungle fireflies, coral caustics)
+    // 1b. Living animated atmosphere (god-rays, aurora curtains, cave shafts, coral caustics)
     this.renderAtmosphere(ctx);
 
-    // 2. Speed Currents, Geysers & Lava Pools
+    // 2. Speed Currents, Geysers, Warm Pools, Eddies & Portals
     this.renderCurrents(ctx);
+    this.renderEddies(ctx);
     this.renderGeysers(ctx);
     this.renderLavaPools(ctx);
     this.renderTeleporters(ctx);
@@ -3280,12 +3667,14 @@ export class DownstreamEngine {
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(this.terrainCanvas, 0, 0, WORLD_W, WORLD_H);
 
-    // 6. Switches & Rolling Boulders
+    // 6. Switches, Bumpers & Rolling Boulders
     this.renderSwitches(ctx);
+    this.renderBumpers(ctx);
     this.renderBoulders(ctx);
 
-    // 7. Safety Nets
+    // 7. Safety Nets & Crystal Cave Tools (sponges, lanterns, slides)
     this.renderNets(ctx);
+    this.renderCaveTools(ctx);
 
     // 8. Placed Fans & Swirling Vortices
     this.renderFansAndVortices(ctx);
@@ -3379,7 +3768,7 @@ export class DownstreamEngine {
   }
 
   private renderAtmosphere(ctx: CanvasRenderingContext2D) {
-    const t = this.elapsed;
+    const t = this.visualTime;
     const biome = this.level.biome;
     const wl = this.level.waterLineY;
 
@@ -3696,6 +4085,90 @@ export class DownstreamEngine {
         ctx.fill();
       }
       ctx.restore();
+    } else if (biome === 'cenote') {
+      // Sunlit sinkhole shafts plunging into turquoise limestone pools
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      for (let i = 0; i < 4; i++) {
+        const rx = 180 + i * 210 + Math.sin(t * 0.32 + i) * 28;
+        const grad = ctx.createLinearGradient(rx, 0, rx + 50, WORLD_H);
+        grad.addColorStop(0, 'rgba(167, 243, 208, 0.22)');
+        grad.addColorStop(0.6, 'rgba(45, 212, 191, 0.12)');
+        grad.addColorStop(1, 'rgba(6, 78, 59, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(rx - 20, 0);
+        ctx.lineTo(rx + 36, 0);
+        ctx.lineTo(rx + 140, WORLD_H);
+        ctx.lineTo(rx - 10, WORLD_H);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    } else if (biome === 'abyssal_canyon') {
+      // Deep sapphire canyon beams & drifting luminescent silt specks
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      for (let i = 0; i < 4; i++) {
+        const rx = 140 + i * 235 + Math.cos(t * 0.26 + i * 1.3) * 36;
+        const grad = ctx.createLinearGradient(rx, 0, rx + 90, WORLD_H);
+        grad.addColorStop(0, 'rgba(125, 211, 252, 0.18)');
+        grad.addColorStop(1, 'rgba(30, 58, 138, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(rx - 26, 0);
+        ctx.lineTo(rx + 32, 0);
+        ctx.lineTo(rx + 160, WORLD_H);
+        ctx.lineTo(rx + 28, WORLD_H);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    } else if (biome === 'amber_grotto') {
+      // Warm golden honeycomb light shafts & floating honey motes
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      for (let i = 0; i < 4; i++) {
+        const rx = 120 + i * 240 + Math.sin(t * 0.35 + i) * 34;
+        const grad = ctx.createLinearGradient(rx, 0, rx + 70, WORLD_H);
+        grad.addColorStop(0, 'rgba(254, 240, 138, 0.24)');
+        grad.addColorStop(0.55, 'rgba(251, 191, 36, 0.12)');
+        grad.addColorStop(1, 'rgba(146, 64, 14, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(rx - 24, 0);
+        ctx.lineTo(rx + 40, 0);
+        ctx.lineTo(rx + 145, WORLD_H);
+        ctx.lineTo(rx + 18, WORLD_H);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+      for (let i = 0; i < 24; i++) {
+        const mx = ((i * 97 + Math.sin(t * 0.8 + i) * 26) % WORLD_W + WORLD_W) % WORLD_W;
+        const my = ((i * 53 - t * 14) % WORLD_H + WORLD_H) % WORLD_H;
+        const a = 0.25 + (Math.sin(t * 3 + i) + 1) * 0.3;
+        ctx.fillStyle = `rgba(254, 240, 138, ${a})`;
+        ctx.beginPath();
+        ctx.arc(mx, my, 1.8 + (i % 2) * 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (biome === 'opal_trench') {
+      // Iridescent pastel prism shimmer sparkles
+      for (let i = 0; i < 30; i++) {
+        const sx = ((i * 83 + Math.sin(t * 0.7 + i) * 28) % WORLD_W + WORLD_W) % WORLD_W;
+        const sy = ((i * 47 - t * 12) % WORLD_H + WORLD_H) % WORLD_H;
+        const pulse = (Math.sin(t * 3.4 + i * 1.7) + 1) * 0.5;
+        ctx.fillStyle =
+          i % 3 === 0
+            ? `rgba(216, 180, 254, ${0.28 + pulse * 0.55})`
+            : i % 3 === 1
+              ? `rgba(165, 243, 252, ${0.28 + pulse * 0.55})`
+              : `rgba(253, 230, 138, ${0.28 + pulse * 0.55})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1.5 + pulse * 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else {
       // Arctic: Twinkling starlight behind rippling Aurora Borealis
       for (let i = 0; i < 26; i++) {
@@ -3766,7 +4239,7 @@ export class DownstreamEngine {
 
   private renderCurrents(ctx: CanvasRenderingContext2D) {
     if (this.currents.length === 0) return;
-    const t = this.elapsed;
+    const t = this.visualTime;
     for (const cur of this.currents) {
       ctx.save();
       const angle = Math.atan2(cur.vy, cur.vx);
@@ -3808,7 +4281,7 @@ export class DownstreamEngine {
 
   private renderTeleporters(ctx: CanvasRenderingContext2D) {
     if (this.teleporters.length === 0) return;
-    const t = this.elapsed;
+    const t = this.visualTime;
     for (const tp of this.teleporters) {
       // Faint dotted energy arc linking entry & exit portals
       ctx.save();
@@ -3855,7 +4328,7 @@ export class DownstreamEngine {
 
   private renderLavaPools(ctx: CanvasRenderingContext2D) {
     if (this.lavaPools.length === 0) return;
-    const t = this.elapsed;
+    const t = this.visualTime;
     for (const lp of this.lavaPools) {
       ctx.save();
       if (lp.frozen) {
@@ -4115,6 +4588,171 @@ export class DownstreamEngine {
       ctx.moveTo(-b.radius * 0.1, b.radius * 0.16);
       ctx.lineTo(b.radius * 0.35, b.radius * 0.52);
       ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private renderEddies(ctx: CanvasRenderingContext2D) {
+    if (this.eddies.length === 0) return;
+    const t = this.visualTime;
+    for (const ed of this.eddies) {
+      ctx.save();
+      ctx.translate(ed.x, ed.y);
+      const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, ed.radius);
+      glow.addColorStop(0, 'rgba(103, 232, 249, 0.36)');
+      glow.addColorStop(0.6, 'rgba(45, 212, 191, 0.16)');
+      glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, ed.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      const dir = ed.strength >= 0 ? 1 : -1;
+      ctx.rotate(t * 2.6 * dir);
+      ctx.strokeStyle = 'rgba(207, 250, 254, 0.72)';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 3; i++) {
+        const a0 = i * ((Math.PI * 2) / 3);
+        ctx.beginPath();
+        ctx.arc(0, 0, ed.radius * (0.38 + i * 0.16), a0, a0 + 1.55);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  private renderBumpers(ctx: CanvasRenderingContext2D) {
+    if (this.bumpers.length === 0) return;
+    for (const b of this.bumpers) {
+      const scale = 1 + b.pulse * 0.28 + Math.sin(b.openPhase) * 0.03;
+      const r = b.radius * scale;
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      const baseColor = b.color ?? '#f472b6';
+      const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, 2, 0, 0, r);
+      grad.addColorStop(0, '#fff7ed');
+      grad.addColorStop(0.55, baseColor);
+      grad.addColorStop(1, '#581c87');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Inner pearl ring
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.56, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#fef9c3';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  private renderCaveTools(ctx: CanvasRenderingContext2D) {
+    // 1. Bouncy Golden Reef Sponges
+    for (const s of this.sponges) {
+      const sy = 1 - s.squish * 0.36;
+      const sx = 1 + s.squish * 0.28;
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.scale(sx, sy);
+      const grad = ctx.createRadialGradient(-8, -10, 4, 0, 0, s.radius);
+      grad.addColorStop(0, '#fef9c3');
+      grad.addColorStop(0.55, '#fbbf24');
+      grad.addColorStop(1, '#d97706');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, s.radius, s.radius * 0.68, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fef3c7';
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(180, 83, 9, 0.45)';
+      for (const [px, py, pr] of [
+        [-14, -4, 4],
+        [4, -8, 3.2],
+        [16, 2, 4.2],
+        [-2, 8, 3.5],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 2. Warm Glowing Sea Lanterns
+    for (const l of this.lanterns) {
+      const pulse = 1 + Math.sin(l.phase) * 0.06;
+      ctx.save();
+      ctx.translate(l.x, l.y);
+      const aura = ctx.createRadialGradient(0, 0, 8, 0, 0, l.radius * pulse);
+      aura.addColorStop(0, 'rgba(254, 249, 195, 0.42)');
+      aura.addColorStop(0.6, 'rgba(251, 191, 36, 0.14)');
+      aura.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, l.radius * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.65)';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.arc(0, 0, l.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(0, 0, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3. Slick Crystal Slides
+    for (const br of this.bridges) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(103, 232, 249, 0.36)';
+      ctx.lineWidth = 18;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(br.x1, br.y1);
+      ctx.lineTo(br.x2, br.y2);
+      ctx.stroke();
+
+      const grad = ctx.createLinearGradient(br.x1, br.y1, br.x2, br.y2);
+      grad.addColorStop(0, '#cffafe');
+      grad.addColorStop(0.5, '#a78bfa');
+      grad.addColorStop(1, '#67e8f9');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 8.5;
+      ctx.beginPath();
+      ctx.moveTo(br.x1, br.y1);
+      ctx.lineTo(br.x2, br.y2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([10, 8]);
+      ctx.lineDashOffset = -br.shimmer * 18;
+      ctx.beginPath();
+      ctx.moveTo(br.x1, br.y1);
+      ctx.lineTo(br.x2, br.y2);
+      ctx.stroke();
+      ctx.setLineDash([]);
       ctx.restore();
     }
   }
@@ -4740,6 +5378,94 @@ export class DownstreamEngine {
         ctx.beginPath();
         ctx.arc(9, -2, 3.2, 0, Math.PI * 2);
         ctx.fill();
+      } else if (h.type === 'urchin') {
+        // Playful Star Urchin with rotating pastel spines & cute eyes
+        ctx.save();
+        ctx.rotate(h.groundAngle ?? 0);
+        ctx.fillStyle = '#a855f7';
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a - 0.18) * 9, Math.sin(a - 0.18) * 9);
+          ctx.lineTo(Math.cos(a) * 20, Math.sin(a) * 20);
+          ctx.lineTo(Math.cos(a + 0.18) * 9, Math.sin(a + 0.18) * 9);
+          ctx.closePath();
+          ctx.fill();
+        }
+        const ug = ctx.createRadialGradient(-3, -3, 2, 0, 0, 12);
+        ug.addColorStop(0, '#e879f9');
+        ug.addColorStop(1, '#581c87');
+        ctx.fillStyle = ug;
+        ctx.beginPath();
+        ctx.arc(0, 0, 11.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(4, -2, 3.2, 0, Math.PI * 2);
+        ctx.arc(-2, -2, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(5, -2, 1.4, 0, Math.PI * 2);
+        ctx.arc(-1, -2, 1.3, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (h.type === 'jelly') {
+        // Luminous PG Neon Jelly with translucent dome & swaying tentacles
+        const pulse = 1 + Math.sin(h.phase * 2.8) * 0.1;
+        ctx.strokeStyle = 'rgba(244, 114, 182, 0.72)';
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+        for (let k = -2; k <= 2; k++) {
+          const tx = k * 5.5;
+          const sway = Math.sin(h.phase * 3.4 + k) * 5;
+          ctx.beginPath();
+          ctx.moveTo(tx, 3);
+          ctx.quadraticCurveTo(tx + sway, 14, tx - sway * 0.6, 24);
+          ctx.stroke();
+        }
+        const jg = ctx.createRadialGradient(-4, -8, 2, 0, -2, 18 * pulse);
+        jg.addColorStop(0, '#ffffff');
+        jg.addColorStop(0.45, 'rgba(103, 232, 249, 0.85)');
+        jg.addColorStop(1, 'rgba(244, 114, 182, 0.85)');
+        ctx.fillStyle = jg;
+        ctx.beginPath();
+        ctx.arc(0, 2, 15 * pulse, Math.PI, 0);
+        ctx.quadraticCurveTo(0, 8, -15 * pulse, 2);
+        ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(-5, -4, 1.9, 0, Math.PI * 2);
+        ctx.arc(5, -4, 1.9, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (h.type === 'eel') {
+        // Friendly undulating turquoise-gold ribbon Volt Eel
+        ctx.strokeStyle = '#14b8a6';
+        ctx.lineWidth = 11;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(14, 0);
+        for (let i = 1; i <= 5; i++) {
+          const sx = 14 - i * 8;
+          const sy = Math.sin(h.phase * 5.2 + i * 0.9) * (2.5 + i * 1.1);
+          ctx.lineTo(sx, sy);
+        }
+        ctx.stroke();
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.fillStyle = '#0f766e';
+        ctx.beginPath();
+        ctx.ellipse(14, 0, 10, 7.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(17, -2.5, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(18, -2.5, 1.4, 0, Math.PI * 2);
+        ctx.fill();
       }
 
       if (h.stunTimer > 0) {
@@ -4829,7 +5555,7 @@ export class DownstreamEngine {
     ctx.beginPath();
     ctx.moveTo(0, WORLD_H);
     for (let x = 0; x <= WORLD_W; x += 22) {
-      const wave = Math.sin(x * 0.024 - this.elapsed * 2.4) * 5;
+      const wave = Math.sin(x * 0.024 - this.visualTime * 2.4) * 5;
       ctx.lineTo(x, wl - 4 + wave);
     }
     ctx.lineTo(WORLD_W, WORLD_H);
@@ -4838,7 +5564,7 @@ export class DownstreamEngine {
 
     // Glowing Safe Buoy Vertical Beacon Columns
     for (const z of this.level.safeZones) {
-      const pulse = 0.24 + Math.sin(this.elapsed * 3.2) * 0.08;
+      const pulse = 0.24 + Math.sin(this.visualTime * 3.2) * 0.08;
       const col = ctx.createLinearGradient(0, wl - 110, 0, WORLD_H);
       col.addColorStop(0, 'rgba(45, 212, 191, 0)');
       col.addColorStop(0.5, `rgba(45, 212, 191, ${pulse})`);
@@ -4855,7 +5581,7 @@ export class DownstreamEngine {
     ctx.beginPath();
     ctx.moveTo(0, WORLD_H);
     for (let x = 0; x <= WORLD_W; x += 22) {
-      const wave = Math.sin(x * 0.032 + this.elapsed * 3.6) * 4.5;
+      const wave = Math.sin(x * 0.032 + this.visualTime * 3.6) * 4.5;
       ctx.lineTo(x, wl + wave);
     }
     ctx.lineTo(WORLD_W, WORLD_H);
@@ -4867,7 +5593,7 @@ export class DownstreamEngine {
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     for (let x = 0; x <= WORLD_W; x += 22) {
-      const wave = Math.sin(x * 0.032 + this.elapsed * 3.6) * 4.5;
+      const wave = Math.sin(x * 0.032 + this.visualTime * 3.6) * 4.5;
       if (x === 0) ctx.moveTo(x, wl + wave);
       else ctx.lineTo(x, wl + wave);
     }
@@ -4878,7 +5604,7 @@ export class DownstreamEngine {
     for (let i = 0; i < 14; i++) {
       const kx = 32 + i * 74;
       const kh = 26 + (i % 3) * 14;
-      const sway = Math.sin(this.elapsed * 2.2 + i * 0.9) * 8;
+      const sway = Math.sin(this.visualTime * 2.2 + i * 0.9) * 8;
       if (i % 3 === 0) {
         // Coral fan cluster
         ctx.strokeStyle =
@@ -5060,12 +5786,16 @@ export class DownstreamEngine {
     const meta = TOOL_META[this.selectedTool];
     ctx.save();
 
-    // Show crisp area-of-effect radius ring for blast/plant/freeze/vortex tools
+    // Show crisp area-of-effect radius ring for blast/plant/freeze/vortex/sponge/lantern/prism tools
     const radiusMap: Partial<Record<ToolId, number>> = {
       bomb: 54,
       plant: 36,
       freeze: 60,
       vortex: 64,
+      magnet: 90,
+      prism: 135,
+      sponge: 42,
+      lantern: 120,
     };
     const aoe = radiusMap[this.selectedTool];
     if (aoe) {
@@ -5138,6 +5868,8 @@ export class DownstreamEngine {
       stars,
       hint: this.level.hint,
       showHint: this.showHint && this.elapsed < 6,
+      previewRemaining: this.previewRemaining,
+      rushStarted: this.rushStarted,
       survivalWave: this.survivalWave,
       waterCount: this.drops.length,
     };

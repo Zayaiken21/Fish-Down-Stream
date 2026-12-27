@@ -13,6 +13,8 @@ import {
   Volume2,
   VolumeX,
   Wifi,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { DownstreamEngine } from '../game/engine';
 import { WORLD_H, WORLD_W } from '../game/levels';
@@ -51,6 +53,7 @@ export interface MultiplayerGameSession {
   incomingCmdQueueRef: React.MutableRefObject<Array<{ cmd: PlayerCommand; color: string }>>;
   incomingBuyQueueRef: React.MutableRefObject<Array<{ tool: ToolId; qty: number; buyerName: string }>>;
   incomingHostSyncRef: React.MutableRefObject<TeamHostSyncState | null>;
+  incomingStartRushRef: React.MutableRefObject<boolean>;
   mesh: P2PMeshManager | null;
   onReturnToLobby: () => void;
   onHostNextRound: (roundId: number) => void;
@@ -87,6 +90,10 @@ const BIOME_BACKDROP: Record<BiomeId, string> = {
   aurora: 'bg-gradient-to-b from-[#1e4d6b] via-[#135b6b] to-[#062b38]',
   meadow: 'bg-gradient-to-b from-[#3f8fbf] via-[#267c72] to-[#0a3c3d]',
   pearl: 'bg-gradient-to-b from-[#3d7ea6] via-[#1b5e7a] to-[#062a3d]',
+  cenote: 'bg-gradient-to-b from-[#115e59] via-[#0d4a4b] to-[#042428]',
+  abyssal_canyon: 'bg-gradient-to-b from-[#1e3a8a] via-[#0f294d] to-[#041226]',
+  amber_grotto: 'bg-gradient-to-b from-[#92400e] via-[#514232] to-[#112733]',
+  opal_trench: 'bg-gradient-to-b from-[#4c1d95] via-[#1e3a5f] to-[#081b33]',
 };
 
 export const GameView: React.FC<GameViewProps> = ({
@@ -124,6 +131,9 @@ export const GameView: React.FC<GameViewProps> = ({
     magnet: 0,
     geyser: 0,
     prism: 0,
+    sponge: 0,
+    lantern: 0,
+    bridge: 0,
   });
 
   const buildInitialCostMap = (): Record<ToolId, number> => ({
@@ -138,6 +148,9 @@ export const GameView: React.FC<GameViewProps> = ({
     magnet: TOOL_META.magnet.coinCost,
     geyser: TOOL_META.geyser.coinCost,
     prism: TOOL_META.prism.coinCost,
+    sponge: TOOL_META.sponge.coinCost,
+    lantern: TOOL_META.lantern.coinCost,
+    bridge: TOOL_META.bridge.coinCost,
   });
 
   const initialVisibleTools = mode === 'freeplay' ? TOOL_ORDER : loadoutTools;
@@ -172,6 +185,9 @@ export const GameView: React.FC<GameViewProps> = ({
       magnet: mode === 'freeplay' ? 99 : level.tools.magnet ?? 0,
       geyser: mode === 'freeplay' ? 99 : level.tools.geyser ?? 0,
       prism: mode === 'freeplay' ? 99 : level.tools.prism ?? 0,
+      sponge: mode === 'freeplay' ? 99 : level.tools.sponge ?? 0,
+      lantern: mode === 'freeplay' ? 99 : level.tools.lantern ?? 0,
+      bridge: mode === 'freeplay' ? 99 : level.tools.bridge ?? 0,
     },
     toolBuyCounts: buildZeroToolMap(),
     toolCosts: buildInitialCostMap(),
@@ -184,12 +200,28 @@ export const GameView: React.FC<GameViewProps> = ({
     stars: 0,
     hint: level.hint,
     showHint: true,
+    previewRemaining: 10,
+    rushStarted: false,
     survivalWave,
     waterCount: 0,
   });
   const [paused, setPaused] = useState(false);
   const [hintDismissed, setHintDismissed] = useState(false);
   const [rotateToast, setRotateToast] = useState(false);
+  const [previewZoom, setPreviewZoom] = useState(1);
+  const [previewPan, setPreviewPan] = useState({ x: 0, y: 0 });
+  const previewPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const previewDragRef = useRef<{
+    startX: number;
+    startY: number;
+    startPanX: number;
+    startPanY: number;
+    startTime: number;
+    movedDist: number;
+    multiTouch: boolean;
+    pinchStartDist: number;
+    pinchStartZoom: number;
+  } | null>(null);
 
   const onRoundCompleteRef = useRef(onRoundComplete);
   onRoundCompleteRef.current = onRoundComplete;
@@ -256,7 +288,18 @@ export const GameView: React.FC<GameViewProps> = ({
           });
         }
       },
+      onLocalStartRush: () => {
+        const s = mpRef.current;
+        if (s?.mesh && s.matchMode === 'team') {
+          s.mesh.broadcastGame({
+            type: 'start-rush',
+            byUid: s.myUid,
+          });
+        }
+      },
     });
+    setPreviewZoom(1);
+    setPreviewPan({ x: 0, y: 0 });
     engineRef.current = engine;
     const reserve = mode !== 'freeplay' ? reserveToolsRef.current : undefined;
     engine.loadLevel(level, mode, coinsBank, survivalWave, {
@@ -302,6 +345,10 @@ export const GameView: React.FC<GameViewProps> = ({
         if (!mp.isHost && mp.incomingHostSyncRef.current) {
           engine.applyTeamHostSync(mp.incomingHostSyncRef.current);
           mp.incomingHostSyncRef.current = null;
+        }
+        if (mp.incomingStartRushRef.current) {
+          mp.incomingStartRushRef.current = false;
+          engine.startRush(true);
         }
       }
     }, 30);
@@ -352,6 +399,10 @@ export const GameView: React.FC<GameViewProps> = ({
   const handleRestart = useCallback(() => {
     setPaused(false);
     setHintDismissed(false);
+    setPreviewZoom(1);
+    setPreviewPan({ x: 0, y: 0 });
+    previewPointersRef.current.clear();
+    previewDragRef.current = null;
     engineRef.current?.loadLevel(level, mode, coinsBank, survivalWave, {
       difficulty,
       loadoutTools: loadoutToolsRef.current,
@@ -386,10 +437,25 @@ export const GameView: React.FC<GameViewProps> = ({
     setTimeout(() => setRotateToast(false), 2200);
   }, []);
 
-  // Desktop keyboard shortcuts (1-9, 0, - for active tools, Space pause, F fast-forward, R restart, M mute)
+  // Reset pan/zoom immediately when Bubble Rush begins so tool targeting matches canvas 1:1
+  useEffect(() => {
+    if (hud.rushStarted) {
+      setPreviewZoom(1);
+      setPreviewPan({ x: 0, y: 0 });
+      previewPointersRef.current.clear();
+      previewDragRef.current = null;
+    }
+  }, [hud.rushStarted]);
+
+  // Desktop keyboard shortcuts (1-9, 0, -, =, [, ] for tools, Space/Enter start rush, Space pause, F speed, R restart, M mute)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (!hudRef.current.rushStarted && (e.key === ' ' || e.key === 'Enter')) {
+        e.preventDefault();
+        engineRef.current?.startRush(false);
+        return;
+      }
       const list = hudRef.current.visibleTools;
       if (e.key >= '1' && e.key <= '9') {
         const tool = list[Number(e.key) - 1];
@@ -399,6 +465,15 @@ export const GameView: React.FC<GameViewProps> = ({
         if (tool) engineRef.current?.setSelectedTool(tool);
       } else if (e.key === '-') {
         const tool = list[10];
+        if (tool) engineRef.current?.setSelectedTool(tool);
+      } else if (e.key === '=') {
+        const tool = list[11];
+        if (tool) engineRef.current?.setSelectedTool(tool);
+      } else if (e.key === '[') {
+        const tool = list[12];
+        if (tool) engineRef.current?.setSelectedTool(tool);
+      } else if (e.key === ']') {
+        const tool = list[13];
         if (tool) engineRef.current?.setSelectedTool(tool);
       } else if (e.key === ' ') {
         e.preventDefault();
@@ -429,20 +504,117 @@ export const GameView: React.FC<GameViewProps> = ({
     };
   };
 
+  const clampPan = (nx: number, ny: number, z: number, rect: DOMRect) => {
+    const maxX = Math.max(72, ((z - 1) * rect.width) / 2 + (z === 1 ? 64 : 24));
+    const maxY = Math.max(54, ((z - 1) * rect.height) / 2 + (z === 1 ? 48 : 24));
+    return {
+      x: Math.max(-maxX, Math.min(maxX, nx)),
+      y: Math.max(-maxY, Math.min(maxY, ny)),
+    };
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
+    if (!hud.rushStarted && hud.outcome === 'playing' && !paused) {
+      previewPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const pts = Array.from(previewPointersRef.current.values());
+      if (pts.length >= 2) {
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+        previewDragRef.current = {
+          startX: e.clientX,
+          startY: e.clientY,
+          startPanX: previewPan.x,
+          startPanY: previewPan.y,
+          startTime: performance.now(),
+          movedDist: 999,
+          multiTouch: true,
+          pinchStartDist: dist,
+          pinchStartZoom: previewZoom,
+        };
+      } else {
+        previewDragRef.current = {
+          startX: e.clientX,
+          startY: e.clientY,
+          startPanX: previewPan.x,
+          startPanY: previewPan.y,
+          startTime: performance.now(),
+          movedDist: 0,
+          multiTouch: false,
+          pinchStartDist: 1,
+          pinchStartZoom: previewZoom,
+        };
+      }
+      return;
+    }
     const { wx, wy, isTouch } = toWorldCoords(e);
     engineRef.current?.onPointerDown(wx, wy, isTouch);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!hud.rushStarted && hud.outcome === 'playing' && !paused) {
+      if (!previewPointersRef.current.has(e.pointerId)) return;
+      previewPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const drag = previewDragRef.current;
+      if (!drag) return;
+      const pts = Array.from(previewPointersRef.current.values());
+      if (pts.length >= 2) {
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+        const nextZoom = Math.max(1, Math.min(2.0, drag.pinchStartZoom * (dist / drag.pinchStartDist)));
+        drag.multiTouch = true;
+        drag.movedDist = 999;
+        setPreviewZoom(nextZoom);
+        return;
+      }
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+      drag.movedDist = Math.max(drag.movedDist, Math.hypot(dx, dy));
+      if (drag.movedDist > 4) {
+        const rect = e.currentTarget.parentElement?.getBoundingClientRect() ?? e.currentTarget.getBoundingClientRect();
+        setPreviewPan(clampPan(drag.startPanX + dx, drag.startPanY + dy, previewZoom, rect));
+      }
+      return;
+    }
     const { wx, wy } = toWorldCoords(e);
     engineRef.current?.onPointerMove(wx, wy);
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!hud.rushStarted && hud.outcome === 'playing' && !paused) {
+      previewPointersRef.current.delete(e.pointerId);
+      const drag = previewDragRef.current;
+      const remaining = previewPointersRef.current.size;
+      if (remaining === 0) {
+        previewDragRef.current = null;
+        if (drag && !drag.multiTouch && drag.movedDist <= 10 && performance.now() - drag.startTime < 650) {
+          engineRef.current?.startRush(false);
+          return;
+        }
+        if (previewZoom <= 1.02) {
+          setPreviewPan({ x: 0, y: 0 });
+        }
+      }
+      return;
+    }
     const { wx, wy } = toWorldCoords(e);
     engineRef.current?.onPointerUp(wx, wy);
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    previewPointersRef.current.delete(e.pointerId);
+    if (previewPointersRef.current.size === 0) {
+      previewDragRef.current = null;
+      if (previewZoom <= 1.02) setPreviewPan({ x: 0, y: 0 });
+    }
+    engineRef.current?.onPointerCancel();
+  };
+
+  const handleTogglePreviewZoom = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setPreviewZoom((z) => {
+      const next = z > 1.1 ? 1 : 1.45;
+      if (next === 1) setPreviewPan({ x: 0, y: 0 });
+      return next;
+    });
   };
 
   const visibleTools: ToolId[] = hud.visibleTools?.length
@@ -600,12 +772,55 @@ export const GameView: React.FC<GameViewProps> = ({
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
-              onPointerCancel={() => engineRef.current?.onPointerCancel()}
-              className="touch-canvas block max-w-full max-h-full w-auto h-auto aspect-[1000/620] sm:rounded-xl md:rounded-2xl shadow-2xl border-y sm:border border-cyan-300/20 cursor-crosshair bg-[#06313a]"
+              onPointerCancel={handlePointerCancel}
+              style={
+                !hud.rushStarted
+                  ? {
+                      transform: `translate3d(${previewPan.x}px, ${previewPan.y}px, 0) scale(${previewZoom})`,
+                      transition: previewPointersRef.current.size > 0 ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                    }
+                  : undefined
+              }
+              className={`touch-canvas block max-w-full max-h-full w-auto h-auto aspect-[1000/620] sm:rounded-xl md:rounded-2xl shadow-2xl border-y sm:border border-cyan-300/20 bg-[#06313a] will-change-transform ${
+                !hud.rushStarted ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
+              }`}
             />
 
-            {/* Tap-to-dismiss quiet hint strip */}
-            {hud.showHint && !hintDismissed && hud.outcome === 'playing' && !paused && (
+            {/* 10-Second Map Planning Preview Banner (swipe/pinch safely without triggering start!) */}
+            {!hud.rushStarted && hud.outcome === 'playing' && !paused && (
+              <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 max-w-[94%]">
+                <div className="pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#041f27]/88 backdrop-blur-md border border-cyan-300/35 shadow-xl">
+                  <span className="min-w-[26px] h-[26px] rounded-full bg-gradient-to-b from-orange-400 to-orange-500 text-white font-mono-num font-extrabold text-xs inline-flex items-center justify-center shadow">
+                    {Math.max(1, Math.ceil(hud.previewRemaining))}
+                  </span>
+                  <div className="text-left leading-tight">
+                    <div className="text-[11px] sm:text-xs font-display font-bold text-white whitespace-nowrap">
+                      Tap to Start Bubble Rush
+                    </div>
+                    <div className="text-[9px] sm:text-[10px] text-cyan-200/80 whitespace-nowrap">
+                      Swipe or pinch to inspect map
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onPointerUp={(e) => e.stopPropagation()}
+                    onClick={handleTogglePreviewZoom}
+                    aria-label={previewZoom > 1.1 ? 'Reset zoom' : 'Zoom in to inspect map'}
+                    className="min-h-[28px] min-w-[28px] px-1.5 rounded-full bg-white/12 hover:bg-white/22 text-cyan-100 text-[10px] font-bold inline-flex items-center justify-center gap-0.5 transition cursor-pointer"
+                  >
+                    {previewZoom > 1.1 ? (
+                      <ZoomOut className="w-3.5 h-3.5" />
+                    ) : (
+                      <ZoomIn className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Tap-to-dismiss quiet hint strip (shows once Bubble Rush begins) */}
+            {hud.rushStarted && hud.showHint && !hintDismissed && hud.outcome === 'playing' && !paused && (
               <button
                 type="button"
                 onClick={() => setHintDismissed(true)}
@@ -726,7 +941,8 @@ export const GameView: React.FC<GameViewProps> = ({
               const empty = mode !== 'freeplay' && count <= 0;
               const refillCost = hud.toolCosts?.[toolId] ?? meta.coinCost;
               const canAfford = hud.totalCoins >= refillCost;
-              const slotKey = idx < 9 ? String(idx + 1) : idx === 9 ? '0' : '-';
+              const slotKey =
+                idx < 9 ? String(idx + 1) : idx === 9 ? '0' : idx === 10 ? '-' : idx === 11 ? '=' : idx === 12 ? '[' : ']';
 
               return (
                 <button

@@ -21,6 +21,14 @@ const SCALE_NOTES: Record<BiomeId, number[]> = {
   meadow: [349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 783.99, 880.0],
   // Breezy golden island major for Pearl Atoll
   pearl: [329.63, 369.99, 440.0, 493.88, 554.37, 659.25, 739.99, 880.0],
+  // Sparkling echo limestone cavern pentatonic for Crystal Cenote
+  cenote: [293.66, 349.23, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0],
+  // Majestic sweeping deep blue Dorian for Cobalt Canyon
+  abyssal_canyon: [246.94, 293.66, 329.63, 392.0, 440.0, 493.88, 587.33, 659.25],
+  // Warm radiant golden sea-cave Lydian for Honeycomb Grotto
+  amber_grotto: [261.63, 329.63, 392.0, 493.88, 554.37, 587.33, 659.25, 783.99],
+  // Shimmering crystal harp major 9th for Opal Sea Caves
+  opal_trench: [329.63, 392.0, 493.88, 554.37, 659.25, 739.99, 783.99, 987.77],
 };
 
 const BASS_LINES: Record<BiomeId, number[]> = {
@@ -34,6 +42,10 @@ const BASS_LINES: Record<BiomeId, number[]> = {
   aurora: [87.31, 87.31, 110.0, 98.0, 116.54, 110.0, 98.0, 87.31],
   meadow: [87.31, 98.0, 110.0, 87.31, 130.81, 110.0, 98.0, 87.31],
   pearl: [82.41, 92.5, 110.0, 123.47, 82.41, 110.0, 92.5, 123.47],
+  cenote: [73.42, 87.31, 98.0, 110.0, 87.31, 73.42, 98.0, 110.0],
+  abyssal_canyon: [61.74, 73.42, 82.41, 98.0, 73.42, 82.41, 110.0, 98.0],
+  amber_grotto: [65.41, 82.41, 98.0, 110.0, 82.41, 98.0, 123.47, 110.0],
+  opal_trench: [82.41, 98.0, 123.47, 110.0, 98.0, 82.41, 110.0, 123.47],
 };
 
 class SoundEngine {

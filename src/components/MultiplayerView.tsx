@@ -272,10 +272,14 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
                     }
                     className="min-h-[34px] px-2 rounded-lg bg-[#04232a] border border-white/15 text-[11px] font-bold text-white cursor-pointer"
                   >
-                    {LEVELS.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        R{String(l.id).padStart(2, '0')} · {l.name}
-                      </option>
+                    {Array.from(new Set(LEVELS.map((l) => l.subtitle))).map((biomeLabel) => (
+                      <optgroup key={biomeLabel} label={biomeLabel}>
+                        {LEVELS.filter((l) => l.subtitle === biomeLabel).map((l) => (
+                          <option key={l.id} value={l.id}>
+                            R{String(l.id).padStart(2, '0')} · {l.name}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
                   </select>
                   <button
@@ -656,10 +660,14 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({
                         onChange={(e) => setRoundId(Number(e.target.value))}
                         className="mp-host-input mt-0.5 w-full min-h-[34px] px-2 rounded-lg bg-[#04232a] border border-white/15 text-xs text-white focus:outline-none focus:border-cyan-300"
                       >
-                        {LEVELS.map((l) => (
-                          <option key={l.id} value={l.id}>
-                            R{String(l.id).padStart(2, '0')} · {l.name}
-                          </option>
+                        {Array.from(new Set(LEVELS.map((l) => l.subtitle))).map((biomeLabel) => (
+                          <optgroup key={biomeLabel} label={biomeLabel}>
+                            {LEVELS.filter((l) => l.subtitle === biomeLabel).map((l) => (
+                              <option key={l.id} value={l.id}>
+                                R{String(l.id).padStart(2, '0')} · {l.name}
+                              </option>
+                            ))}
+                          </optgroup>
                         ))}
                       </select>
                     </label>
